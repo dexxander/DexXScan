@@ -1,17 +1,5 @@
 import React, { useState } from 'react';
 import {
-  BarChart3,
-  TrendingUp,
-  Shield,
-  Calendar,
-  Layers,
-  CheckCircle2,
-  AlertTriangle,
-  Clock,
-  Target as TargetIcon,
-  Filter,
-} from 'lucide-react';
-import {
   AreaChart,
   Area,
   BarChart,
@@ -23,7 +11,6 @@ import {
   PieChart,
   Pie,
   Cell,
-  Legend,
 } from 'recharts';
 import { Target, Scan, Finding } from '../../types';
 import { DemoNotice } from '../common/DemoNotice';
@@ -44,14 +31,25 @@ export const Analytics: React.FC<AnalyticsProps> = ({
 }) => {
   const [range, setRange] = useState<'30d' | '90d' | '1y'>('90d');
 
-  // Trend data over months
-  const trendData = [
-    { period: 'Jul', critical: 1, high: 2, medium: 4, low: 3 },
-    { period: 'Aug', critical: 2, high: 3, medium: 5, low: 4 },
-    { period: 'Sep', critical: 1, high: 2, medium: 6, low: 5 },
-    { period: 'Oct', critical: 2, high: 4, medium: 7, low: 6 },
-    { period: 'Nov', critical: 1, high: 2, medium: 3, low: 3 },
-  ];
+  const rangeDays = range === '30d' ? 30 : range === '90d' ? 90 : 365;
+  const rangeStart = new Date();
+  rangeStart.setDate(rangeStart.getDate() - rangeDays);
+  const buckets = range === '30d' ? 5 : range === '90d' ? 3 : 12;
+  const trendData = Array.from({ length: buckets }, (_, index) => {
+    const date = new Date(rangeStart);
+    if (range === '30d') date.setDate(date.getDate() + index * 7);
+    else date.setMonth(date.getMonth() + index);
+    return { period: range === '30d' ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : date.toLocaleDateString(undefined, { month: 'short', year: '2-digit' }), critical: 0, high: 0, medium: 0, low: 0 };
+  });
+  const filteredFindings = findings.filter((finding) => new Date(finding.firstDetected) >= rangeStart);
+  for (const finding of filteredFindings) {
+    const detected = new Date(finding.firstDetected);
+    const index = range === '30d'
+      ? Math.min(buckets - 1, Math.floor((detected.getTime() - rangeStart.getTime()) / (7 * 24 * 60 * 60 * 1000)))
+      : Math.min(buckets - 1, Math.max(0, (detected.getFullYear() - rangeStart.getFullYear()) * 12 + detected.getMonth() - rangeStart.getMonth()));
+    const key = finding.severity === 'informational' ? 'info' : finding.severity;
+    if (key in trendData[index]) trendData[index][key as 'critical' | 'high' | 'medium' | 'low']++;
+  }
 
   // Category frequency
   const categoryData = [
@@ -63,11 +61,12 @@ export const Analytics: React.FC<AnalyticsProps> = ({
     { name: 'Network Port', count: findings.filter((f) => f.category === 'network').length },
   ];
 
-  // Target security posture comparison
-  const targetScores = targets.map((t) => {
-    // Find latest scan score or compute based on risk
-    const targetScans = scans.filter((s) => s.targetId === t.id);
-    const score = targetScans.length > 0 ? targetScans[0].securityScore : t.riskLevel === 'low' ? 91 : t.riskLevel === 'medium' ? 82 : t.riskLevel === 'high' ? 68 : 50;
+  // Compare only scores from completed assessments. Never infer an unassessed score from the risk label.
+  const completedScans = scans.filter((scan) => scan.status === 'completed');
+  const targetScores = targets.flatMap((t) => {
+    const targetScans = completedScans.filter((s) => s.targetId === t.id).sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());
+    if (!targetScans.length) return [];
+    const score = targetScans[0].securityScore;
     return {
       domain: t.domain.split('.')[0] + '...',
       fullName: t.domain,
@@ -75,6 +74,7 @@ export const Analytics: React.FC<AnalyticsProps> = ({
       risk: t.riskLevel,
     };
   });
+  const averageScore = completedScans.length ? Math.round(completedScans.reduce((total, scan) => total + scan.securityScore, 0) / completedScans.length) : null;
 
   // Remediation status breakdown
   const statusCounts = {
@@ -132,14 +132,14 @@ export const Analytics: React.FC<AnalyticsProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-card border border-border rounded-xl p-4">
           <span className="text-[11px] font-mono uppercase text-text-muted">Mean Time To Triage (MTTT)</span>
-          <div className="text-2xl font-bold font-mono text-text-main mt-1.5">3.4 hrs</div>
-          <p className="text-[11px] text-emerald-400 mt-1">↓ 18% improvement vs last quarter</p>
+          <div className="text-2xl font-bold font-mono text-text-main mt-1.5">Unavailable</div>
+          <p className="text-[11px] text-text-secondary mt-1">Resolution timestamps are not collected.</p>
         </div>
 
         <div className="bg-card border border-border rounded-xl p-4">
           <span className="text-[11px] font-mono uppercase text-text-muted">Remediation Rate</span>
           <div className="text-2xl font-bold font-mono text-emerald-400 mt-1.5">
-            {Math.round((statusCounts.fixed / (findings.length || 1)) * 100)}%
+            {findings.length ? Math.round((statusCounts.fixed / findings.length) * 100) : 0}%
           </div>
           <p className="text-[11px] text-text-secondary mt-1">
             {statusCounts.fixed} of {findings.length} findings resolved
@@ -148,8 +148,8 @@ export const Analytics: React.FC<AnalyticsProps> = ({
 
         <div className="bg-card border border-border rounded-xl p-4">
           <span className="text-[11px] font-mono uppercase text-text-muted">Average Security Score</span>
-          <div className="text-2xl font-bold font-mono text-blue-400 mt-1.5">78 / 100</div>
-          <p className="text-[11px] text-text-secondary mt-1">Moderate enterprise posture</p>
+          <div className="text-2xl font-bold font-mono text-blue-400 mt-1.5">{averageScore === null ? '—' : `${averageScore} / 100`}</div>
+          <p className="text-[11px] text-text-secondary mt-1">Mean score from completed assessments</p>
         </div>
 
         <div className="bg-card border border-border rounded-xl p-4">

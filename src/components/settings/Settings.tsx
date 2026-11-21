@@ -18,7 +18,7 @@ import { SystemSettings } from '../../types';
 import { Button } from '../common/Button';
 import { DemoNotice } from '../common/DemoNotice';
 import { useToast } from '../common/ToastContext';
-import { checkBackendConnection, BackendHealthResponse } from '../../services/api';
+import { API_BASE_URL, checkBackendConnection, BackendHealthResponse } from '../../services/api';
 
 interface SettingsProps {
   settings: SystemSettings;
@@ -68,7 +68,7 @@ export const Settings: React.FC<SettingsProps> = ({
       if (result.connected) {
         toast({
           type: 'success',
-          title: 'FastAPI Backend Connected',
+          title: 'Assessment Backend Connected',
           message: `Connected to ${result.url} (${result.latencyMs}ms)`,
         });
       } else {
@@ -149,7 +149,7 @@ export const Settings: React.FC<SettingsProps> = ({
         {/* TAB 1: INTEGRATIONS */}
         {activeTab === 'integrations' && (
           <div className="space-y-4">
-            {/* FastAPI Engine Status */}
+            {/* Local assessment API */}
             <div className="bg-card border border-border rounded-xl p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border">
                 <div className="flex items-center gap-3">
@@ -158,10 +158,10 @@ export const Settings: React.FC<SettingsProps> = ({
                   </div>
                   <div>
                     <h3 className="text-sm font-semibold text-text-main">
-                      Python FastAPI Scanning Backend
+                      DexXScan Local Backend
                     </h3>
                     <p className="text-xs text-text-secondary">
-                      Central REST API and asynchronous scanning orchestrator
+                      Single-workspace API with passive assessment modules
                     </p>
                   </div>
                 </div>
@@ -179,7 +179,7 @@ export const Settings: React.FC<SettingsProps> = ({
                         isBackendConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
                       }`}
                     />
-                    {isBackendConnected ? 'Connected (Online)' : 'Disconnected (Demo Mode)'}
+                    {isBackendConnected ? 'Connected' : 'Disconnected'}
                   </span>
 
                   <Button
@@ -198,18 +198,13 @@ export const Settings: React.FC<SettingsProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                 <div>
                   <label className="block font-semibold text-text-main mb-1.5">
-                    FastAPI Endpoint URL
+                    Configured Backend URL
                   </label>
                   <input
                     type="text"
-                    value={formData.integrations.fastApiUrl}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        integrations: { ...formData.integrations, fastApiUrl: e.target.value },
-                      })
-                    }
-                    className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg text-text-main font-mono text-xs outline-none focus:border-accent-primary"
+                    value={API_BASE_URL}
+                    readOnly
+                    className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg text-text-main font-mono text-xs outline-none"
                   />
                   <p className="text-[11px] text-text-muted mt-1">
                     Standard local development port is <code>http://127.0.0.1:8000</code>.
@@ -224,111 +219,27 @@ export const Settings: React.FC<SettingsProps> = ({
                     {backendHealthInfo ? (
                       backendHealthInfo.message
                     ) : (
-                      <>FastAPI is not detected on 127.0.0.1:8000. DexXScan is currently operating in frontend demonstration mode with simulated security telemetry.</>
+                    <>Backend unavailable. Sample data is shown; target verification and real assessment features are disabled.</>
                     )}
                   </div>
                 </div>
               </div>
 
-              {/* Instructions to run Python backend */}
+              {/* Local backend instructions */}
               <div className="p-3.5 rounded-xl border border-border bg-sidebar/70 text-xs space-y-2">
                 <span className="font-mono text-text-main font-bold flex items-center gap-1.5">
-                  <Terminal className="w-3.5 h-3.5 text-accent-primary" /> How to launch the Python FastAPI backend:
+                  <Terminal className="w-3.5 h-3.5 text-accent-primary" /> Start the local backend:
                 </span>
                 <pre className="bg-black/80 text-emerald-400 p-2.5 rounded-lg font-mono text-[11px] overflow-x-auto">
-                  git clone https://github.com/DexXScan/dexxscan-backend.git{"\n"}
-                  cd dexxscan-backend &amp;&amp; pip install -r requirements.txt{"\n"}
-                  uvicorn app.main:app --reload --port 8000
+                  npm run backend
                 </pre>
               </div>
             </div>
 
-            {/* External Tool Integrations Grid: ZAP, Nmap, SSLyze */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* OWASP ZAP */}
-              <div className="bg-card border border-border rounded-xl p-4 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-semibold text-sm text-text-main">OWASP ZAP</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-800">
-                      Unavailable
-                    </span>
-                  </div>
-                  <p className="text-xs text-text-secondary mb-3">
-                    Zed Attack Proxy for automated and passive web vulnerability scanning.
-                  </p>
-                  <label className="block text-[11px] text-text-muted font-mono mb-1">
-                    Daemon Endpoint:
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.integrations.owaspZapEndpoint}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        integrations: { ...formData.integrations, owaspZapEndpoint: e.target.value },
-                      })
-                    }
-                    className="w-full px-2.5 py-1.5 bg-sidebar border border-border rounded text-xs font-mono text-text-main outline-none mb-2"
-                  />
-                </div>
-                <div className="pt-2 border-t border-border/60 text-[10px] text-text-muted font-mono">
-                  Managed via FastAPI daemon bridge
-                </div>
-              </div>
-
-              {/* Nmap */}
-              <div className="bg-card border border-border rounded-xl p-4 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-semibold text-sm text-text-main">Nmap Scanner</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-800">
-                      Not Detected
-                    </span>
-                  </div>
-                  <p className="text-xs text-text-secondary mb-3">
-                    Authorized network exploration and port fingerprinting engine.
-                  </p>
-                  <label className="block text-[11px] text-text-muted font-mono mb-1">
-                    Binary Path:
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.integrations.nmapPath}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        integrations: { ...formData.integrations, nmapPath: e.target.value },
-                      })
-                    }
-                    className="w-full px-2.5 py-1.5 bg-sidebar border border-border rounded text-xs font-mono text-text-main outline-none mb-2"
-                  />
-                </div>
-                <div className="pt-2 border-t border-border/60 text-[10px] text-text-muted font-mono">
-                  Requires local binary in PATH
-                </div>
-              </div>
-
-              {/* SSLyze */}
-              <div className="bg-card border border-border rounded-xl p-4 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-semibold text-sm text-text-main">SSLyze Engine</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-800">
-                      Module Ready
-                    </span>
-                  </div>
-                  <p className="text-xs text-text-secondary mb-3">
-                    Fast and comprehensive SSL/TLS cipher suite and certificate analyzer.
-                  </p>
-                  <div className="p-2.5 rounded bg-sidebar border border-border text-[11px] text-text-secondary font-mono">
-                    pip install sslyze==5.2.0
-                  </div>
-                </div>
-                <div className="pt-2 border-t border-border/60 text-[10px] text-text-muted font-mono mt-3">
-                  Python 3.10+ native module
-                </div>
-              </div>
+            <div className="bg-card border border-border rounded-xl p-5 text-xs text-text-secondary space-y-2">
+              <h3 className="font-semibold text-text-main">Available assessment modules</h3>
+              <p>HTTP security headers, TLS certificate validity, cookie flags, and DNS CAA/SPF/DMARC checks run locally.</p>
+              <p>Port scanning, web crawling, OWASP ZAP, and SSLyze integrations are not installed and are not advertised as active capabilities.</p>
             </div>
           </div>
         )}
@@ -336,100 +247,14 @@ export const Settings: React.FC<SettingsProps> = ({
         {/* TAB 2: SCANNING POLICIES */}
         {activeTab === 'scanning' && (
           <div className="bg-card border border-border rounded-xl p-5 space-y-4 text-xs">
-            <h3 className="text-sm font-semibold text-text-main pb-2 border-b border-border">
-              Scanning & Rate Limiting Policies
-            </h3>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block font-semibold text-text-main mb-1.5">
-                  Default Assessment Profile
-                </label>
-                <select
-                  value={formData.scanning.defaultProfile}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      scanning: { ...formData.scanning, defaultProfile: e.target.value as any },
-                    })
-                  }
-                  className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg text-text-main font-mono outline-none"
-                >
-                  <option value="quick">Quick Scan</option>
-                  <option value="standard">Standard Scan (Recommended)</option>
-                  <option value="comprehensive">Comprehensive Scan</option>
-                  <option value="custom">Custom</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-text-main mb-1.5">
-                  Scan Timeout (Minutes)
-                </label>
-                <input
-                  type="number"
-                  value={formData.scanning.scanTimeoutMinutes}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      scanning: { ...formData.scanning, scanTimeoutMinutes: Number(e.target.value) },
-                    })
-                  }
-                  className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg text-text-main font-mono outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-text-main mb-1.5">
-                  Maximum Concurrent Scans
-                </label>
-                <input
-                  type="number"
-                  value={formData.scanning.maxConcurrentScans}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      scanning: { ...formData.scanning, maxConcurrentScans: Number(e.target.value) },
-                    })
-                  }
-                  className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg text-text-main font-mono outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-text-main mb-1.5">
-                  Request Rate Limit (RPS)
-                </label>
-                <input
-                  type="number"
-                  value={formData.scanning.requestRateLimitRps}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      scanning: { ...formData.scanning, requestRateLimitRps: Number(e.target.value) },
-                    })
-                  }
-                  className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg text-text-main font-mono outline-none"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block font-semibold text-text-main mb-1.5">
-                Custom Scanner User-Agent String
-              </label>
-              <input
-                type="text"
-                value={formData.scanning.customUserAgent}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    scanning: { ...formData.scanning, customUserAgent: e.target.value },
-                  })
-                }
-                className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg text-text-main font-mono outline-none"
-              />
-            </div>
+            <h3 className="text-sm font-semibold text-text-main pb-2 border-b border-border">Assessment engine limits</h3>
+            <ul className="space-y-2 text-text-secondary">
+              <li>One assessment runs at a time.</li>
+              <li>HTTPS requests and TLS handshakes have an 8-second timeout.</li>
+              <li>HTTP checks make one GET request and do not follow redirects.</li>
+              <li>Targets that resolve to private, reserved, or IPv6 addresses are rejected.</li>
+              <li>The API binds to the local machine and is not an authenticated network service.</li>
+            </ul>
           </div>
         )}
 
@@ -495,55 +320,14 @@ export const Settings: React.FC<SettingsProps> = ({
           </div>
         )}
 
-        {/* TAB 4: SECURITY & AUDIT */}
+        {/* TAB 4: Security boundaries */}
         {activeTab === 'security' && (
           <div className="bg-card border border-border rounded-xl p-5 space-y-4 text-xs">
             <h3 className="text-sm font-semibold text-text-main pb-2 border-b border-border">
-              Security & Audit Retention Policies
+              Authentication and audit logging
             </h3>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block font-semibold text-text-main mb-1.5">
-                  Session Timeout (Minutes)
-                </label>
-                <input
-                  type="number"
-                  value={formData.security.sessionTimeoutMinutes}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      security: { ...formData.security, sessionTimeoutMinutes: Number(e.target.value) },
-                    })
-                  }
-                  className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg text-text-main font-mono outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-text-main mb-1.5">
-                  Telemetry Data Retention (Days)
-                </label>
-                <input
-                  type="number"
-                  value={formData.security.dataRetentionDays}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      security: { ...formData.security, dataRetentionDays: Number(e.target.value) },
-                    })
-                  }
-                  className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg text-text-main font-mono outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl border border-border bg-sidebar/50 space-y-2">
-              <span className="font-semibold text-text-main block">Audit Log Activity</span>
-              <p className="text-[11px] text-text-secondary">
-                All target registrations, scan initiations, and remediation status adjustments are securely timestamped.
-              </p>
-            </div>
+            <p className="text-text-secondary">This single-workspace local backend does not provide user accounts, session controls, two-factor authentication, or a tamper-resistant audit log.</p>
+            <p className="text-text-secondary">Keep the service on a trusted machine. Do not expose port 8000 to other devices.</p>
           </div>
         )}
 

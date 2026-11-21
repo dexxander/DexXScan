@@ -115,7 +115,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <h2 className="text-xl font-bold tracking-tight text-text-main">
               Security Overview
             </h2>
-            <DemoNotice variant="inline" />
           </div>
           <p className="text-sm text-text-secondary mt-0.5">
             Monitor your website security assessments and vulnerabilities across verified domains.
@@ -170,12 +169,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <span className="text-3xl font-extrabold font-mono text-text-main">
               {totalScans}
             </span>
-            <span className="text-xs text-emerald-400 font-medium flex items-center gap-0.5">
-              <TrendingUp className="w-3 h-3" /> +4 this week
-            </span>
           </div>
           <p className="text-xs text-text-secondary mt-1">
-            Simulated audits across 6 security modules
+            Saved assessment records
           </p>
         </div>
 

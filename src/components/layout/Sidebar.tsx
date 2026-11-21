@@ -178,7 +178,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ? 'bg-emerald-950/20 border-emerald-900/40 text-emerald-300'
               : 'bg-card border-border hover:border-slate-600 text-text-secondary'
           }`}
-          title="Click to check FastAPI Backend status in Settings"
+          title="Click to check the local assessment backend in Settings"
         >
           <Server className={`w-3.5 h-3.5 shrink-0 ${isBackendConnected ? 'text-accent-primary' : 'text-amber-400'}`} />
           {!isCollapsed && (
@@ -188,7 +188,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className={`w-1.5 h-1.5 rounded-full ${isBackendConnected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
               </div>
               <p className="truncate text-[11px] font-medium text-text-main">
-                {isBackendConnected ? 'FastAPI Connected' : 'Demo Mode (Local)'}
+                {isBackendConnected ? 'Backend Connected' : 'Sample Data Mode'}
               </p>
             </div>
           )}

@@ -153,7 +153,7 @@ export const ScanDetails: React.FC<ScanDetailsProps> = ({
             <span className="text-xs font-mono font-semibold uppercase tracking-wider text-text-muted mb-2">
               Composite Security Score
             </span>
-            <ScoreGauge score={scan.securityScore || 72} size={170} />
+            <ScoreGauge score={scan.securityScore} size={170} />
           </div>
 
           {/* B. Vulnerability Summary metric cards (2 cols) */}

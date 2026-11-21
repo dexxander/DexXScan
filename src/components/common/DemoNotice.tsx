@@ -32,19 +32,19 @@ export const DemoNotice: React.FC<DemoNoticeProps> = ({
           <div>
             <div className="flex items-center gap-2 mb-1">
               <span className="font-semibold text-amber-300 uppercase tracking-wider text-[11px]">
-                Demonstration Mode Active
+                Sample Data Notice
               </span>
               <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-900/40 text-amber-300 font-mono">
                 LOCAL PROTOTYPE
               </span>
             </div>
             <p className="text-slate-300 mb-2">
-              No real network probes or automated exploitation tools are executed from your browser. Displayed security scores, vulnerabilities, and findings are simulated demonstration models.
+              Sample records are demonstration data. Real assessments run only through the connected local backend; no scans or probes run in the browser.
             </p>
             <div className="flex items-center gap-4 text-[11px]">
               <span className="text-text-muted flex items-center gap-1">
                 <Terminal className="w-3 h-3 text-slate-400" />
-                FastAPI Target Engine: <span className="text-slate-300 font-mono">{API_BASE_URL}</span>
+              Local assessment API: <span className="text-slate-300 font-mono">{API_BASE_URL}</span>
               </span>
               {onOpenSettings && (
                 <button
@@ -69,7 +69,7 @@ export const DemoNotice: React.FC<DemoNoticeProps> = ({
           [DEMO MODE]
         </span>
         <span className="text-slate-300">
-          Browser frontend active. Real OWASP ZAP & Nmap scanning engine will run on FastAPI backend. All scan data is simulated demonstration data.
+          The backend is disconnected. Sample dashboard data is shown; ownership verification and assessments are disabled.
         </span>
       </div>
       <div className="flex items-center gap-2 shrink-0">

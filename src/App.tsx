@@ -88,6 +88,23 @@ const MainApp: React.FC = () => {
     loadInitialData();
   }, [loadInitialData]);
 
+  useEffect(() => {
+    if (!scans.some((scan) => ['queued', 'running', 'processing'].includes(scan.status))) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const [latestScans, latestFindings, latestTargets] = await Promise.all([
+          scanService.getScans(), findingService.getFindings(), targetService.getTargets(),
+        ]);
+        setScans(latestScans);
+        setFindings(latestFindings);
+        setTargets(latestTargets);
+      } catch (error) {
+        console.error('Failed to refresh assessment status:', error);
+      }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [scans]);
+
   // Periodic or manual backend check
   const handleRefreshBackend = async () => {
     const backendStatus = await checkBackendConnection();
@@ -95,13 +112,13 @@ const MainApp: React.FC = () => {
     if (backendStatus.connected) {
       toast({
         type: 'success',
-        title: 'FastAPI Backend Online',
+        title: 'Assessment Backend Online',
         message: `Endpoint active: ${backendStatus.url}`,
       });
     } else {
       toast({
         type: 'info',
-        title: 'FastAPI Backend Disconnected',
+        title: 'Assessment Backend Disconnected',
         message: 'Currently operating in frontend demonstration mode with simulated data.',
       });
     }
@@ -246,6 +263,7 @@ const MainApp: React.FC = () => {
               {activePage === 'new-scan' && (
                 <NewScan
                   targets={targets}
+                  isBackendConnected={isBackendConnected}
                   preselectedTargetId={preselectedTargetId}
                   onStartScan={handleStartScan}
                   onNavigate={handleNavigate}

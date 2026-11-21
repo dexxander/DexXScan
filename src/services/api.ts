@@ -19,7 +19,26 @@ import {
   CURRENT_USER,
 } from '../data/mockData';
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '');
+export const API_BASE_URL = configuredApiBaseUrl || 'http://127.0.0.1:8000';
+
+async function backendRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...init?.headers },
+  });
+  if (!response.ok) {
+    let message = `Backend responded with HTTP status ${response.status}`;
+    try { message = (await response.json()).detail || message; } catch { /* keep status message */ }
+    throw new Error(message);
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+
+async function isBackendOnline(): Promise<boolean> {
+  return (await checkBackendConnection()).connected;
+}
 
 // Local storage keys for state persistence
 const STORAGE_KEYS = {
@@ -64,18 +83,18 @@ export interface BackendHealthResponse {
   message: string;
 }
 
-// Check real FastAPI backend connection
+// Check local assessment backend connection
 export async function checkBackendConnection(): Promise<BackendHealthResponse> {
   const startTime = performance.now();
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 2000);
-
-    const res = await fetch(`${API_BASE_URL}/api/v1/health`, {
-      method: 'GET',
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE_URL}/api/v1/health`, { method: 'GET', signal: controller.signal });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     const elapsed = Math.round(performance.now() - startTime);
 
@@ -86,7 +105,10 @@ export async function checkBackendConnection(): Promise<BackendHealthResponse> {
         url: API_BASE_URL,
         latencyMs: elapsed,
         version: data.version || '1.0.0',
-        message: 'Connected to FastAPI security scanning engine',
+        zapStatus: data.zapStatus,
+        nmapStatus: data.nmapStatus,
+        sslyzeStatus: data.sslyzeStatus,
+        message: 'Connected to the DexXScan local assessment backend',
       };
     } else {
       return {
@@ -100,7 +122,7 @@ export async function checkBackendConnection(): Promise<BackendHealthResponse> {
     return {
       connected: false,
       url: API_BASE_URL,
-      message: `FastAPI backend unavailable at ${API_BASE_URL} (${errorMsg}). Demo Mode active.`,
+        message: `Assessment backend unavailable at ${API_BASE_URL} (${errorMsg}). Sample data mode is active.`,
     };
   }
 }
@@ -123,6 +145,7 @@ export const authService = {
 // ---------------- TARGETS SERVICE ----------------
 export const targetService = {
   async getTargets(): Promise<Target[]> {
+    if (await isBackendOnline()) return backendRequest<Target[]>('/targets');
     return getStoredData(STORAGE_KEYS.TARGETS, INITIAL_TARGETS);
   },
 
@@ -137,12 +160,13 @@ export const targetService = {
     isAuthorized: boolean;
     verificationMethod?: 'dns_txt' | 'http_file';
   }): Promise<Target> {
+    if (await isBackendOnline()) return backendRequest<Target>('/targets', { method: 'POST', body: JSON.stringify(data) });
     const targets = await this.getTargets();
     
     // Clean domain
     const cleanDomain = data.domain.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
     const cleanUrl = `https://${cleanDomain}`;
-    const token = 'dexxscan-verify=' + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+    const token = 'dexxscan-verify=' + crypto.randomUUID().replaceAll('-', '');
 
     const newTarget: Target = {
       id: `tgt-${Date.now().toString(36)}`,
@@ -166,29 +190,20 @@ export const targetService = {
     return newTarget;
   },
 
-  async verifyTarget(id: string, simulatedSuccess = true): Promise<Target> {
-    const targets = await this.getTargets();
-    const idx = targets.findIndex((t) => t.id === id);
-    if (idx === -1) throw new Error('Target not found');
-
-    const updatedTarget: Target = {
-      ...targets[idx],
-      verificationStatus: simulatedSuccess ? 'verified' : 'unverified',
-      isAuthorized: simulatedSuccess ? true : targets[idx].isAuthorized,
-    };
-
-    targets[idx] = updatedTarget;
-    setStoredData(STORAGE_KEYS.TARGETS, targets);
-    return updatedTarget;
+  async verifyTarget(id: string): Promise<Target> {
+    if (await isBackendOnline()) return backendRequest<Target>(`/targets/${encodeURIComponent(id)}/verify`, { method: 'POST' });
+    throw new Error('Ownership verification requires the connected backend; demo mode cannot verify a target.');
   },
 
   async deleteTarget(id: string): Promise<void> {
+    if (await isBackendOnline()) return backendRequest<void>(`/targets/${encodeURIComponent(id)}`, { method: 'DELETE' });
     const targets = await this.getTargets();
     const filtered = targets.filter((t) => t.id !== id);
     setStoredData(STORAGE_KEYS.TARGETS, filtered);
   },
 
   async updateTarget(id: string, updates: Partial<Target>): Promise<Target> {
+    if (await isBackendOnline()) return backendRequest<Target>(`/targets/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) });
     const targets = await this.getTargets();
     const idx = targets.findIndex((t) => t.id === id);
     if (idx === -1) throw new Error('Target not found');
@@ -201,10 +216,12 @@ export const targetService = {
 // ---------------- SCANS SERVICE ----------------
 export const scanService = {
   async getScans(): Promise<Scan[]> {
+    if (await isBackendOnline()) return backendRequest<Scan[]>('/scans');
     return getStoredData(STORAGE_KEYS.SCANS, INITIAL_SCANS);
   },
 
   async getScanDetails(id: string): Promise<Scan | undefined> {
+    if (await isBackendOnline()) return backendRequest<Scan>(`/scans/${encodeURIComponent(id)}`).catch(() => undefined);
     const scans = await this.getScans();
     return scans.find((s) => s.id === id);
   },
@@ -215,58 +232,8 @@ export const scanService = {
     modules: ScanModule[];
     notes?: string;
   }): Promise<Scan> {
-    const targets = await targetService.getTargets();
-    const target = targets.find((t) => t.id === params.targetId);
-    if (!target) throw new Error('Selected target does not exist');
-
-    const scans = await this.getScans();
-    const now = new Date();
-    const scanId = `SCN-${now.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-    const moduleDefs: Record<ScanModule, { name: string; desc: string }> = {
-      http_headers: { name: 'HTTP Security Headers', desc: 'CSP, HSTS, X-Frame-Options, Permissions-Policy' },
-      ssl_tls: { name: 'SSL/TLS Assessment', desc: 'Certificate chain, cipher suites, TLS 1.3 protocol validation' },
-      cookie_security: { name: 'Cookie Security', desc: 'SameSite, Secure, HttpOnly, and prefix directives' },
-      dns_security: { name: 'DNS Security', desc: 'DNSSEC, CAA records, SPF/DMARC mail protection & zone checks' },
-      network_exposure: { name: 'Network Exposure', desc: 'Authorized port fingerprinting & service banner identification' },
-      web_vulnerabilities: { name: 'Web Vulnerabilities', desc: 'Passive OWASP ZAP rules, reflection checks, injection patterns' },
-    };
-
-    const newScan: Scan = {
-      id: scanId,
-      targetId: target.id,
-      targetDomain: target.domain,
-      targetUrl: target.url,
-      profile: params.profile,
-      modules: params.modules,
-      startedAt: now.toISOString().replace('T', ' ').substring(0, 19),
-      completedAt: null,
-      duration: '0s',
-      status: 'queued',
-      securityScore: 0,
-      findingsCount: { critical: 0, high: 0, medium: 0, low: 0, info: 0, total: 0 },
-      progress: 0,
-      isDemo: true,
-      notes: params.notes || `Security assessment using ${params.profile} profile`,
-      moduleStatuses: params.modules.map((m) => ({
-        id: m,
-        name: moduleDefs[m].name,
-        description: moduleDefs[m].desc,
-        status: 'pending',
-        findingsCount: 0,
-      })),
-    };
-
-    const updated = [newScan, ...scans];
-    setStoredData(STORAGE_KEYS.SCANS, updated);
-
-    // Update target stats
-    await targetService.updateTarget(target.id, {
-      totalScans: target.totalScans + 1,
-      lastScanDate: newScan.startedAt,
-    });
-
-    return newScan;
+    if (await isBackendOnline()) return backendRequest<Scan>('/scans', { method: 'POST', body: JSON.stringify(params) });
+    throw new Error('The assessment backend is offline. Start the backend to run a real security assessment.');
   },
 
   async updateScan(id: string, updates: Partial<Scan>): Promise<Scan> {
@@ -289,6 +256,7 @@ export const scanService = {
 // ---------------- FINDINGS SERVICE ----------------
 export const findingService = {
   async getFindings(): Promise<Finding[]> {
+    if (await isBackendOnline()) return backendRequest<Finding[]>('/findings');
     return getStoredData(STORAGE_KEYS.FINDINGS, INITIAL_FINDINGS);
   },
 
@@ -298,6 +266,7 @@ export const findingService = {
   },
 
   async updateFindingStatus(id: string, status: FindingStatus): Promise<Finding> {
+    if (await isBackendOnline()) return backendRequest<Finding>(`/findings/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ status }) });
     const findings = await this.getFindings();
     const idx = findings.findIndex((f) => f.id === id);
     if (idx === -1) throw new Error('Finding not found');
@@ -315,40 +284,23 @@ export const findingService = {
 // ---------------- REPORTS SERVICE ----------------
 export const reportService = {
   async getReports(): Promise<SecurityReport[]> {
+    if (await isBackendOnline()) return backendRequest<SecurityReport[]>('/reports');
     return getStoredData(STORAGE_KEYS.REPORTS, INITIAL_REPORTS);
   },
 
   async getReportDetails(id: string): Promise<SecurityReport | undefined> {
+    if (await isBackendOnline()) return backendRequest<SecurityReport>(`/reports/${encodeURIComponent(id)}`).catch(() => undefined);
     const reports = await this.getReports();
     return reports.find((r) => r.id === id);
   },
 
   async generateReport(scanId: string): Promise<SecurityReport> {
-    const scan = await scanService.getScanDetails(scanId);
-    if (!scan) throw new Error('Scan not found');
-
-    const reports = await this.getReports();
-    const newReport: SecurityReport = {
-      id: `REP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
-      scanId: scan.id,
-      targetId: scan.targetId,
-      targetDomain: scan.targetDomain,
-      name: `Security Assessment Report: ${scan.targetDomain}`,
-      generatedDate: new Date().toISOString().replace('T', ' ').substring(0, 19),
-      securityScore: scan.securityScore || 78,
-      findingsSummary: { ...scan.findingsCount },
-      fileSize: '1.9 MB',
-      assessmentProfile: scan.profile,
-      executiveSummary: `This executive security report outlines the findings and risk analysis for ${scan.targetDomain} under the ${scan.profile.toUpperCase()} profile. The target scored ${scan.securityScore}/100. Prioritize critical and high findings to mitigate attack surfaces.`,
-      scopeDescription: `Evaluated domain ${scan.targetDomain} with modules: ${scan.modules.join(', ')}.`,
-      testingLimitations: `Non-intrusive security audit. Does not replace manual business-logic penetration testing or binary code reviews.`,
-    };
-
-    setStoredData(STORAGE_KEYS.REPORTS, [newReport, ...reports]);
-    return newReport;
+    if (await isBackendOnline()) return backendRequest<SecurityReport>('/reports', { method: 'POST', body: JSON.stringify({ scanId }) });
+    throw new Error('The assessment backend is offline. Generated reports require real scan results.');
   },
 
   async deleteReport(id: string): Promise<void> {
+    if (await isBackendOnline()) return backendRequest<void>(`/reports/${encodeURIComponent(id)}`, { method: 'DELETE' });
     const reports = await this.getReports();
     const filtered = reports.filter((r) => r.id !== id);
     setStoredData(STORAGE_KEYS.REPORTS, filtered);
@@ -358,10 +310,15 @@ export const reportService = {
 // ---------------- SETTINGS SERVICE ----------------
 export const settingsService = {
   async getSettings(): Promise<SystemSettings> {
+    if (await isBackendOnline()) {
+      const settings = await backendRequest<SystemSettings | null>('/settings');
+      if (settings) return settings;
+    }
     return getStoredData(STORAGE_KEYS.SETTINGS, INITIAL_SETTINGS);
   },
 
   async updateSettings(settings: SystemSettings): Promise<SystemSettings> {
+    if (await isBackendOnline()) return backendRequest<SystemSettings>('/settings', { method: 'PUT', body: JSON.stringify(settings) });
     setStoredData(STORAGE_KEYS.SETTINGS, settings);
     return settings;
   },

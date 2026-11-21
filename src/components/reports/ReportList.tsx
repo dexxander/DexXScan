@@ -278,10 +278,9 @@ export const ReportList: React.FC<ReportListProps> = ({
               <p className="font-semibold text-text-main">Included Report Modules:</p>
               <ul className="space-y-1 text-[11px] font-mono text-text-muted">
                 <li>✓ Executive Risk Posture & Score Breakdown</li>
-                <li>✓ Target Scope, DNS & Port Verification</li>
-                <li>✓ OWASP Top 10 Technical Evidence Dossier</li>
-                <li>✓ Prioritized Patching Remediation Roadmap</li>
-                <li>✓ Compliance Limitations & Disclaimer</li>
+                <li>✓ Target Scope and DNS/HTTPS Evidence</li>
+                <li>✓ Findings and Recommended Remediation</li>
+                <li>✓ Assessment Limitations and Disclaimer</li>
               </ul>
             </div>
 

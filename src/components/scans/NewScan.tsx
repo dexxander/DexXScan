@@ -26,6 +26,7 @@ import { PageId } from '../layout/Sidebar';
 
 interface NewScanProps {
   targets: Target[];
+  isBackendConnected: boolean;
   preselectedTargetId?: string;
   onStartScan: (params: {
     targetId: string;
@@ -38,6 +39,7 @@ interface NewScanProps {
 
 export const NewScan: React.FC<NewScanProps> = ({
   targets,
+  isBackendConnected,
   preselectedTargetId,
   onStartScan,
   onNavigate,
@@ -56,40 +58,22 @@ export const NewScan: React.FC<NewScanProps> = ({
     'cookie_security',
     'dns_security',
   ]);
-  const [scanIntensity, setScanIntensity] = useState<'stealth' | 'balanced' | 'aggressive'>('balanced');
-  const [maxDurationMinutes, setMaxDurationMinutes] = useState<number>(30);
-  const [activeTestingAuthorized, setActiveTestingAuthorized] = useState<boolean>(false);
   const [responsibleTestingAgreed, setResponsibleTestingAgreed] = useState<boolean>(false);
   const [scanNotes, setScanNotes] = useState<string>('');
   const [isLaunching, setIsLaunching] = useState<boolean>(false);
 
-  // Live simulation modal state
-  const [activeSimulatingScan, setActiveSimulatingScan] = useState<Scan | null>(null);
-  const [simulationLogs, setSimulationLogs] = useState<string[]>([]);
-  const [simProgress, setSimProgress] = useState<number>(0);
+  const availableModules: ScanModule[] = ['http_headers', 'ssl_tls', 'cookie_security', 'dns_security'];
 
   const selectedTarget = targets.find((t) => t.id === selectedTargetId);
 
   // Profile presets
   const handleProfileChange = (profile: ScanProfile) => {
     setSelectedProfile(profile);
-    if (profile === 'quick') {
-      setSelectedModules(['http_headers', 'ssl_tls', 'cookie_security', 'dns_security']);
-    } else if (profile === 'standard') {
-      setSelectedModules(['http_headers', 'ssl_tls', 'cookie_security', 'dns_security', 'web_vulnerabilities']);
-    } else if (profile === 'comprehensive') {
-      setSelectedModules([
-        'http_headers',
-        'ssl_tls',
-        'cookie_security',
-        'dns_security',
-        'network_exposure',
-        'web_vulnerabilities',
-      ]);
-    }
+    if (profile !== 'custom') setSelectedModules([...availableModules]);
   };
 
   const toggleModule = (mod: ScanModule) => {
+    if (!availableModules.includes(mod)) return;
     if (selectedProfile !== 'custom') {
       setSelectedProfile('custom');
     }
@@ -115,23 +99,23 @@ export const NewScan: React.FC<NewScanProps> = ({
     {
       id: 'http_headers',
       title: 'HTTP Security Headers',
-      description: 'Audit HSTS, CSP, X-Frame-Options, Permissions-Policy, Referrer-Policy, CORS origins',
+      description: 'Check HSTS, CSP, X-Content-Type-Options, X-Frame-Options, and Referrer-Policy',
       tool: 'Header Inspector',
       badge: 'Passive',
       isActiveVector: false,
     },
     {
       id: 'ssl_tls',
-      title: 'SSL/TLS Assessment',
-      description: 'SSLyze protocol cipher suites, TLS 1.0/1.1 deprecation, cert chain expiry, ALPN',
-      tool: 'SSLyze Core',
+      title: 'TLS Certificate Validation',
+      description: 'Check the HTTPS certificate chain, hostname, and expiry.',
+      tool: 'Native TLS',
       badge: 'Passive',
       isActiveVector: false,
     },
     {
       id: 'cookie_security',
       title: 'Cookie Security',
-      description: 'Audit session tokens for SameSite, Secure, HttpOnly, and __Host- / __Secure- prefixes',
+      description: 'Check Set-Cookie headers for SameSite, Secure, and HttpOnly attributes.',
       tool: 'Cookie Analyzer',
       badge: 'Passive',
       isActiveVector: false,
@@ -139,7 +123,7 @@ export const NewScan: React.FC<NewScanProps> = ({
     {
       id: 'dns_security',
       title: 'DNS Security & Mail Protection',
-      description: 'CAA records, DNSSEC validation, SPF/DMARC email spoofing protection, AXFR transfers',
+      description: 'Inspect CAA, SPF, and DMARC DNS records.',
       tool: 'DNS Inspector',
       badge: 'Passive',
       isActiveVector: false,
@@ -147,24 +131,21 @@ export const NewScan: React.FC<NewScanProps> = ({
     {
       id: 'network_exposure',
       title: 'Network Exposure & Service Fingerprinting',
-      description: 'Authorized TCP port discovery (80, 443, 8080, 8443) and daemon banner inspection',
-      tool: 'Nmap Engine',
-      badge: 'Active Probe',
+      description: 'Port discovery is not implemented in this self-hosted release.',
+      tool: 'Unavailable',
+      badge: 'Not available',
       isActiveVector: true,
     },
     {
       id: 'web_vulnerabilities',
       title: 'Web Vulnerability Assessment',
-      description: 'OWASP Top 10 passive checks: injection patterns, XSS reflection, error leakages, CSRF tokens',
-      tool: 'OWASP ZAP',
-      badge: 'Active Probe',
+      description: 'Web application crawling and vulnerability probing are not implemented in this release.',
+      tool: 'Unavailable',
+      badge: 'Not available',
       isActiveVector: true,
     },
   ];
 
-  const hasActiveModulesSelected = selectedModules.some(
-    (m) => m === 'network_exposure' || m === 'web_vulnerabilities'
-  );
 
   const handleLaunchAssessment = async () => {
     if (!selectedTarget) {
@@ -187,15 +168,6 @@ export const NewScan: React.FC<NewScanProps> = ({
       });
       return;
     }
-    if (hasActiveModulesSelected && !activeTestingAuthorized) {
-      toast({
-        type: 'warning',
-        title: 'Active Testing Authorization Required',
-        message: 'Active probing modules require explicit authorization confirmation.',
-      });
-      return;
-    }
-
     setIsLaunching(true);
 
     try {
@@ -205,57 +177,25 @@ export const NewScan: React.FC<NewScanProps> = ({
         modules: selectedModules,
         notes: scanNotes || undefined,
       });
-
-      // Launch simulated execution telemetry
-      setActiveSimulatingScan(scan);
-      setSimulationLogs([
-        `[${new Date().toLocaleTimeString()}] Initializing DexXScan assessment session ${scan.id}`,
-        `[${new Date().toLocaleTimeString()}] Target: ${selectedTarget.domain} (Scope: ${selectedTarget.url})`,
-        `[${new Date().toLocaleTimeString()}] Mode: Local Demonstration Simulated Runner (FastAPI disconnected)`,
-        `[${new Date().toLocaleTimeString()}] Profiles active: ${selectedProfile.toUpperCase()} [${selectedModules.length} modules]`,
-      ]);
-
-      // Progress animation steps
-      const steps = [
-        { progress: 20, log: `Checking HTTP Security Headers & TLS cert chain...` },
-        { progress: 45, log: `Auditing Cookie flags and DNS CAA/DNSSEC records...` },
-        { progress: 75, log: `Running passive OWASP ZAP simulated heuristics...` },
-        { progress: 95, log: `Collating vulnerability telemetry and calculating risk score...` },
-        { progress: 100, log: `Assessment finalized. Generating score and findings dossier.` },
-      ];
-
-      steps.forEach((step, idx) => {
-        setTimeout(() => {
-          setSimProgress(step.progress);
-          setSimulationLogs((prev) => [
-            ...prev,
-            `[${new Date().toLocaleTimeString()}] ${step.log}`,
-          ]);
-
-          if (idx === steps.length - 1) {
-            setTimeout(() => {
-              toast({
-                type: 'success',
-                title: 'Assessment Complete (Demo Mode)',
-                message: `Audit completed for ${selectedTarget.domain} with simulated telemetry.`,
-              });
-              setIsLaunching(false);
-              setActiveSimulatingScan(null);
-              onNavigate('scan-details', scan.id);
-            }, 1000);
-          }
-        }, (idx + 1) * 900);
-      });
-    } catch {
+      toast({ type: 'success', title: 'Assessment queued', message: `The backend is checking ${selectedTarget.domain}.` });
+      onNavigate('scan-details', scan.id);
+    } catch (error) {
+      toast({ type: 'error', title: 'Failed to launch assessment', message: error instanceof Error ? error.message : undefined });
+    } finally {
       setIsLaunching(false);
-      toast({ type: 'error', title: 'Failed to launch assessment' });
     }
   };
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       {/* Banner */}
-      <DemoNotice variant="card" onOpenSettings={() => onNavigate('settings')} />
+      {isBackendConnected ? (
+        <div className="p-4 rounded-xl border border-emerald-800/40 bg-emerald-950/20 text-xs text-emerald-200">
+          Local assessment engine connected. Scans run from the backend after DNS ownership verification.
+        </div>
+      ) : (
+        <DemoNotice variant="card" onOpenSettings={() => onNavigate('settings')} />
+      )}
 
       {/* Header */}
       <div>
@@ -420,13 +360,13 @@ export const NewScan: React.FC<NewScanProps> = ({
               <span className="text-[10px] font-mono text-accent-primary">~5 mins</span>
             </div>
             <p className="text-[11px] text-text-secondary leading-normal mb-3">
-              Balanced audit. All quick checks plus passive OWASP ZAP rules & scope crawler.
+              Balanced passive audit covering HTTP headers, TLS, cookies, and DNS.
             </p>
             <ul className="text-[10px] text-text-muted space-y-1 font-mono">
               <li>• All Quick Scan checks</li>
-              <li>• Passive OWASP ZAP rules</li>
-              <li>• Authorized Scope Crawl</li>
-              <li>• CSP & CORS Analysis</li>
+              <li>• HTTP security headers</li>
+              <li>• TLS certificate</li>
+              <li>• Cookie and DNS configuration</li>
             </ul>
           </div>
 
@@ -446,13 +386,13 @@ export const NewScan: React.FC<NewScanProps> = ({
               <span className="text-[10px] font-mono text-amber-400">~15 mins</span>
             </div>
             <p className="text-[11px] text-text-secondary leading-normal mb-3">
-              Deep evaluation with Nmap port exposure and active web injection probes.
+              Repeat the supported passive configuration checks. No active network probes are run.
             </p>
             <ul className="text-[10px] text-text-muted space-y-1 font-mono">
               <li>• All Standard Scan checks</li>
-              <li>• Authorized Port & Service</li>
-              <li>• SQLi / XSS injection checks</li>
-              <li>• DNS Zone Transfer (AXFR)</li>
+              <li>• HTTP headers and cookies</li>
+              <li>• TLS certificate validity</li>
+              <li>• Public DNS mail and CAA records</li>
             </ul>
           </div>
 
@@ -507,7 +447,8 @@ export const NewScan: React.FC<NewScanProps> = ({
               <div
                 key={mod.id}
                 onClick={() => toggleModule(mod.id)}
-                className={`p-3.5 rounded-xl border cursor-pointer transition-all flex flex-col justify-between select-none ${
+                aria-disabled={!availableModules.includes(mod.id)}
+                className={`p-3.5 rounded-xl border transition-all flex flex-col justify-between select-none ${availableModules.includes(mod.id) ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'} ${
                   isSelected
                     ? 'border-accent-primary bg-emerald-950/20'
                     : 'border-border bg-sidebar/50 opacity-60 hover:opacity-100 hover:border-slate-600'
@@ -522,6 +463,7 @@ export const NewScan: React.FC<NewScanProps> = ({
                       type="checkbox"
                       checked={isSelected}
                       onChange={() => {}}
+                      disabled={!availableModules.includes(mod.id)}
                       className="rounded border-border accent-accent-primary mt-0.5"
                     />
                   </div>
@@ -559,82 +501,7 @@ export const NewScan: React.FC<NewScanProps> = ({
           </h3>
         </div>
 
-        {/* Intensity and Max Duration */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-          <div>
-            <label className="block font-semibold text-text-main mb-1.5">
-              Scan Intensity & Concurrency
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {(['stealth', 'balanced', 'aggressive'] as const).map((lvl) => (
-                <button
-                  key={lvl}
-                  type="button"
-                  onClick={() => setScanIntensity(lvl)}
-                  className={`py-2 px-2.5 rounded-lg border text-xs font-mono capitalize transition-all ${
-                    scanIntensity === lvl
-                      ? 'border-accent-primary bg-emerald-950/20 text-accent-primary'
-                      : 'border-border bg-sidebar hover:border-slate-600 text-text-muted'
-                  }`}
-                >
-                  {lvl}
-                </button>
-              ))}
-            </div>
-            <p className="text-[11px] text-text-muted mt-1 font-mono">
-              {scanIntensity === 'stealth'
-                ? 'Max 2 req/sec. Minimizes IDS alert triggers.'
-                : scanIntensity === 'balanced'
-                ? 'Max 10 req/sec. Standard non-intrusive rate.'
-                : 'Max 25 req/sec. Requires explicit staging authorization.'}
-            </p>
-          </div>
-
-          <div>
-            <label className="block font-semibold text-text-main mb-1.5">
-              Maximum Execution Timeout
-            </label>
-            <select
-              value={maxDurationMinutes}
-              onChange={(e) => setMaxDurationMinutes(Number(e.target.value))}
-              className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg text-text-main outline-none focus:border-accent-primary font-mono"
-            >
-              <option value={15}>15 Minutes (Strict)</option>
-              <option value={30}>30 Minutes (Standard)</option>
-              <option value={60}>60 Minutes (Deep crawl)</option>
-              <option value={120}>120 Minutes (Extended)</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Active Testing Warning Checkbox (Disabled by default requirement) */}
-        {hasActiveModulesSelected && (
-          <div className="p-3.5 rounded-xl border border-amber-900/60 bg-amber-950/20 text-xs space-y-2">
-            <div className="flex items-start gap-2.5">
-              <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold text-amber-300">
-                  Active Testing Modules Selected (Network Exposure / Web Injection)
-                </p>
-                <p className="text-[11px] text-slate-300 leading-normal mt-0.5">
-                  Active modules transmit diagnostic probes and crafted payloads. Per safety protocols, active testing is disabled by default and requires explicit verification that the target is a staging or authorized production environment.
-                </p>
-              </div>
-            </div>
-
-            <label className="flex items-start gap-2.5 pt-2 border-t border-amber-900/40 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={activeTestingAuthorized}
-                onChange={(e) => setActiveTestingAuthorized(e.target.checked)}
-                className="mt-0.5 rounded border-border accent-accent-primary"
-              />
-              <span className="text-text-main font-medium leading-relaxed">
-                I explicitly authorize active network probes and OWASP ZAP testing patterns against this asset.
-              </span>
-            </label>
-          </div>
-        )}
+        <p className="text-[11px] text-text-muted">The backend makes one HTTPS request for header and cookie checks, performs a TLS handshake, and queries public DNS records. Active probes and crawls are not run.</p>
 
         {/* Responsible Testing Agreement */}
         <div className="p-3.5 rounded-xl border border-border bg-sidebar/50 text-xs">
@@ -675,7 +542,7 @@ export const NewScan: React.FC<NewScanProps> = ({
             <strong className="text-text-main font-mono">
               {selectedTarget ? selectedTarget.domain : 'None'}
             </strong>{' '}
-            | Mode: <span className="text-amber-400 font-mono">Demo Simulation</span>
+            | Mode: <span className="text-accent-primary font-mono">Passive backend assessment</span>
           </span>
         </div>
 
@@ -694,8 +561,8 @@ export const NewScan: React.FC<NewScanProps> = ({
             disabled={
               !selectedTarget ||
               selectedTarget.verificationStatus !== 'verified' ||
-              !responsibleTestingAgreed ||
-              (hasActiveModulesSelected && !activeTestingAuthorized)
+              !isBackendConnected ||
+              !responsibleTestingAgreed
             }
             onClick={handleLaunchAssessment}
             leftIcon={<PlayCircle className="w-5 h-5" />}
@@ -705,48 +572,6 @@ export const NewScan: React.FC<NewScanProps> = ({
         </div>
       </div>
 
-      {/* Live Simulation Runner Modal */}
-      {activeSimulatingScan && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
-          <div className="bg-card border border-border rounded-xl max-w-xl w-full p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <div className="flex items-center gap-2.5">
-                <div className="w-3 h-3 rounded-full bg-accent-primary animate-ping" />
-                <h3 className="font-mono text-sm font-semibold text-text-main uppercase tracking-wider">
-                  Assessment In Progress: {activeSimulatingScan.id}
-                </h3>
-              </div>
-              <span className="font-mono text-xs text-accent-primary font-bold">
-                {simProgress}%
-              </span>
-            </div>
-
-            {/* Progress Bar */}
-            <div className="w-full h-2 bg-sidebar rounded-full overflow-hidden border border-border">
-              <div
-                className="h-full bg-accent-primary transition-all duration-500 ease-out"
-                style={{ width: `${simProgress}%` }}
-              />
-            </div>
-
-            {/* Live Terminal Output Console */}
-            <div className="p-3 bg-black/70 rounded-lg border border-border font-mono text-[11px] text-emerald-400 h-44 overflow-y-auto space-y-1">
-              {simulationLogs.map((log, i) => (
-                <div key={i} className="leading-relaxed">
-                  {log}
-                </div>
-              ))}
-              <div className="flex items-center gap-1 text-slate-500 animate-pulse">
-                <span>&gt; Processing modules...</span>
-              </div>
-            </div>
-
-            <p className="text-[11px] text-text-muted text-center font-mono">
-              [DEMONSTRATION SIMULATOR] Fast-forwarding scan telemetry for UI review.
-            </p>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

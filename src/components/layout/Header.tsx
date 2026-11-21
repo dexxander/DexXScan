@@ -140,14 +140,14 @@ export const Header: React.FC<HeaderProps> = ({
               ? 'bg-emerald-950/30 border-emerald-800/60 text-emerald-300 hover:bg-emerald-900/40'
               : 'bg-amber-950/20 border-amber-800/50 text-amber-300 hover:bg-amber-900/30'
           }`}
-          title="Click to check FastAPI backend connectivity"
+          title="Click to check backend connectivity"
         >
           <span
             className={`w-2 h-2 rounded-full ${
               isBackendConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
             }`}
           />
-          <span>FastAPI: {isBackendConnected ? 'Online (8000)' : 'Demo Mode'}</span>
+          <span>Backend: {isBackendConnected ? 'Online (8000)' : 'Offline (Sample Data)'}</span>
         </button>
 
         {/* Global Search trigger */}

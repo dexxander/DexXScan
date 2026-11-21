@@ -35,8 +35,6 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
-
   const filteredTargets = useMemo(() => {
     if (!query) return targets.slice(0, 3);
     const q = query.toLowerCase();
@@ -64,6 +62,8 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         (f.cweId && f.cweId.toLowerCase().includes(q))
     );
   }, [query, findings]);
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 p-4">

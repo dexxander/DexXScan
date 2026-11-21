@@ -517,7 +517,7 @@ export const INITIAL_SETTINGS: SystemSettings = {
   integrations: {
     fastApiUrl: 'http://127.0.0.1:8000',
     owaspZapEndpoint: 'http://127.0.0.1:8080',
-    owaspZapApiKey: 'zap-secret-demo-key-92813',
+    owaspZapApiKey: '',
     nmapPath: 'C:\\Program Files (x86)\\Nmap\\nmap.exe',
     sslyzeEnabled: true,
   },

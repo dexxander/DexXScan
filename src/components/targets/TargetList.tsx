@@ -109,22 +109,19 @@ export const TargetList: React.FC<TargetListProps> = ({
 
   const handleRunVerificationCheck = async (target: Target) => {
     setIsVerifying(true);
-    // Simulate DNS / HTTP challenge resolution check
-    setTimeout(async () => {
-      try {
-        await onVerifyTarget(target.id);
-        setIsVerifying(false);
-        setSelectedVerifyTarget(null);
-        toast({
-          type: 'success',
-          title: 'Target Verified Successfully',
-          message: `${target.domain} ownership confirmed via ${target.verificationMethod?.toUpperCase() || 'DNS TXT'}. Scans are now authorized.`,
-        });
-      } catch {
-        setIsVerifying(false);
-        toast({ type: 'error', title: 'Verification Check Failed' });
-      }
-    }, 1500);
+    try {
+      await onVerifyTarget(target.id);
+      setSelectedVerifyTarget(null);
+      toast({
+        type: 'success',
+        title: 'Target Verified Successfully',
+        message: `${target.domain} DNS TXT ownership confirmed. Passive assessments are now enabled.`,
+      });
+    } catch (error) {
+      toast({ type: 'error', title: 'Verification Check Failed', message: error instanceof Error ? error.message : undefined });
+    } finally {
+      setIsVerifying(false);
+    }
   };
 
   const copyToClipboard = (text: string, label: string) => {
@@ -423,12 +420,12 @@ export const TargetList: React.FC<TargetListProps> = ({
                     type="radio"
                     name="method"
                     checked={newMethod === 'http_file'}
-                    onChange={() => setNewMethod('http_file')}
+                    disabled
                     className="accent-accent-primary"
                   />
                 </div>
                 <span className="text-[10px] text-text-muted">
-                  Serve challenge string under /.well-known/ path
+                  HTTP file verification is not available yet
                 </span>
               </label>
             </div>
@@ -476,7 +473,7 @@ export const TargetList: React.FC<TargetListProps> = ({
           isOpen={true}
           onClose={() => setSelectedVerifyTarget(null)}
           title={`Ownership Verification: ${selectedVerifyTarget.domain}`}
-          subtitle="Prove ownership to unlock active and passive vulnerability assessment engines."
+          subtitle="Prove DNS ownership to unlock passive configuration assessments."
           maxWidth="lg"
           icon={<CheckCircle2 className="w-5 h-5 text-accent-primary" />}
         >
@@ -484,7 +481,7 @@ export const TargetList: React.FC<TargetListProps> = ({
             <div className="p-3 rounded-lg bg-blue-950/30 border border-blue-900/50 text-blue-200">
               <p className="font-semibold">Verification Instructions</p>
               <p className="text-[11px] text-blue-200/80 mt-1">
-                To prevent unauthorized network scanning against external organizations, DexXScan verifies DNS TXT or HTTP web server challenge files before allowing scan initiation.
+                To prevent unauthorized network scanning against external organizations, DexXScan checks the DNS TXT challenge from the backend before allowing an assessment.
               </p>
             </div>
 
@@ -492,14 +489,14 @@ export const TargetList: React.FC<TargetListProps> = ({
             <div className="p-3.5 rounded-xl border border-border bg-sidebar space-y-2">
               <div className="flex items-center justify-between">
                 <span className="font-mono font-semibold text-text-main text-xs uppercase">
-                  Option 1: DNS TXT Verification (Recommended)
+                  DNS TXT Ownership Verification
                 </span>
                 <span className="text-[10px] font-mono text-accent-primary bg-accent-primary/10 px-2 py-0.5 rounded border border-accent-primary/30">
                   TTL 300
                 </span>
               </div>
               <p className="text-[11px] text-text-secondary">
-                Create a DNS TXT record at your DNS provider with the following parameters:
+                Create a DNS TXT record at your DNS provider with the exact name and value below:
               </p>
 
               <div className="space-y-2 font-mono text-[11px] bg-card p-2.5 rounded-lg border border-border">
