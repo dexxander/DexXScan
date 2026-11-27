@@ -5,11 +5,14 @@ import tls from 'node:tls';
 import net from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import { chmodSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const dataFile = path.resolve(process.env.DEXXSCAN_DATA_FILE || path.join(root, 'data.json'));
+const databaseFile = path.resolve(process.env.DEXXSCAN_DB_FILE || path.join(root, 'data.sqlite'));
+const legacyDataFile = path.resolve(process.env.DEXXSCAN_DATA_FILE || path.join(root, 'data.json'));
 const host = process.env.DEXXSCAN_HOST || '127.0.0.1';
 const port = Number(process.env.DEXXSCAN_PORT || 8000);
 if (!['127.0.0.1', '::1', 'localhost'].includes(host)) throw new Error('The self-hosted backend must bind to loopback; remote exposure is not supported.');
@@ -22,16 +25,91 @@ const modules = {
 };
 const emptyStore = () => ({ targets: [], scans: [], findings: [], reports: [], settings: null });
 let store = emptyStore();
-let writeQueue = Promise.resolve();
+let database;
 
-async function persist() {
-  writeQueue = writeQueue.then(async () => {
-    await fs.mkdir(path.dirname(dataFile), { recursive: true });
-    const tmp = `${dataFile}.${process.pid}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(store, null, 2), { mode: 0o600 });
-    await fs.rename(tmp, dataFile);
-  });
-  return writeQueue;
+function readRows(table) {
+  return database.prepare(`SELECT data FROM ${table} ORDER BY rowid`).all().map((row) => JSON.parse(row.data));
+}
+
+function loadStore() {
+  const settings = database.prepare('SELECT data FROM settings WHERE id = 1').get();
+  store = {
+    targets: readRows('targets'),
+    scans: readRows('scans'),
+    findings: readRows('findings'),
+    reports: readRows('reports'),
+    settings: settings ? JSON.parse(settings.data) : null,
+  };
+}
+
+function persist() {
+  const insertRows = (table, rows) => {
+    const remove = database.prepare(`DELETE FROM ${table}`);
+    const insert = database.prepare(`INSERT INTO ${table} (id, data) VALUES (?, ?)`);
+    remove.run();
+    for (const row of rows) insert.run(row.id, JSON.stringify(row));
+  };
+
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    insertRows('targets', store.targets);
+    insertRows('scans', store.scans);
+    insertRows('findings', store.findings);
+    insertRows('reports', store.reports);
+    database.prepare('DELETE FROM settings').run();
+    if (store.settings !== null) database.prepare('INSERT INTO settings (id, data) VALUES (1, ?)').run(JSON.stringify(store.settings));
+    database.exec('COMMIT');
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+async function initializeDatabase() {
+  mkdirSync(path.dirname(databaseFile), { recursive: true });
+  const previousUmask = process.umask(0o077);
+  try {
+    database = new DatabaseSync(databaseFile);
+  } finally {
+    process.umask(previousUmask);
+  }
+  try { chmodSync(databaseFile, 0o600); } catch { /* Windows ACLs govern file access. */ }
+  database.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = FULL;
+    PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 5000;
+    CREATE TABLE IF NOT EXISTS targets (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS scans (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS findings (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL);
+  `);
+  const userVersion = database.prepare('PRAGMA user_version').get().user_version;
+  if (userVersion > 1) throw new Error(`Database schema version ${userVersion} is newer than this application supports.`);
+  if (userVersion === 0) database.exec('PRAGMA user_version = 1');
+
+  const rowCount = database.prepare(`SELECT
+    (SELECT COUNT(*) FROM targets) + (SELECT COUNT(*) FROM scans) +
+    (SELECT COUNT(*) FROM findings) + (SELECT COUNT(*) FROM reports) +
+    (SELECT COUNT(*) FROM settings) AS count`).get().count;
+  if (rowCount === 0) {
+    try {
+      const legacy = JSON.parse(await fs.readFile(legacyDataFile, 'utf8'));
+      store = {
+        targets: Array.isArray(legacy.targets) ? legacy.targets : [],
+        scans: Array.isArray(legacy.scans) ? legacy.scans : [],
+        findings: Array.isArray(legacy.findings) ? legacy.findings : [],
+        reports: Array.isArray(legacy.reports) ? legacy.reports : [],
+        settings: legacy.settings ?? null,
+      };
+      persist();
+      console.log('Imported existing JSON workspace data into SQLite.');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw new Error(`Could not migrate legacy JSON data: ${error.message}`);
+    }
+  }
+  loadStore();
 }
 
 function send(res, status, body) {
@@ -282,8 +360,7 @@ async function handle(req, res) {
 }
 
 async function main() {
-  try { store = { ...emptyStore(), ...JSON.parse(await fs.readFile(dataFile, 'utf8')) }; }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  await initializeDatabase();
   const server = http.createServer((req, res) => {
     const origin = req.headers.origin;
     if (['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173', 'http://127.0.0.1:4173'].includes(origin)) {
@@ -295,6 +372,9 @@ async function main() {
   server.requestTimeout = 15_000;
   server.headersTimeout = 10_000;
   server.listen(port, host, () => console.log(`DexXScan API listening at http://${host}:${port}`));
+  const shutdown = () => server.close(() => { database.close(); process.exit(0); });
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
 }
 
 main().catch((error) => { console.error('Failed to start DexXScan API:', error.message); process.exitCode = 1; });

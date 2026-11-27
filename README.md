@@ -1,10 +1,10 @@
 # DexXScan
 
-DexXScan is a self-hosted, single-workspace website configuration assessment tool. It consists of a React dashboard and a local Node.js API with JSON-file persistence. The API binds to loopback by default and does not require third-party runtime packages.
+DexXScan is a self-hosted, single-workspace website configuration assessment tool. It consists of a React dashboard and a local Node.js API backed by SQLite. The API binds to loopback by default and does not require third-party runtime packages.
 
 ## Requirements
 
-- Node.js 20.19 or newer
+- Node.js 22.13 or newer
 - npm
 
 ## Run locally
@@ -29,7 +29,7 @@ npm run dev
 
 Open the local Vite URL shown in the terminal. The API defaults to `http://127.0.0.1:8000`; set `VITE_API_BASE_URL` in `.env` to change the frontend endpoint. The backend accepts browser requests only from local Vite and preview origins.
 
-The API stores workspace data in `server/data.json`. Set `DEXXSCAN_DATA_FILE` to use another path and `DEXXSCAN_PORT` to select another port. The server refuses non-loopback bind addresses.
+The API stores workspace data in `server/data.sqlite`. Set `DEXXSCAN_DB_FILE` to choose another SQLite file and `DEXXSCAN_PORT` to select another port. On first start, it imports an existing `server/data.json` (or the file named by `DEXXSCAN_DATA_FILE`) into SQLite and leaves the JSON file intact. SQLite transactions make each workspace update atomic. The server refuses non-loopback bind addresses.
 
 ## What works
 
