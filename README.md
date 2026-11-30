@@ -1,6 +1,7 @@
 # DexXScan (Still in development)
 
 
+
 DexXScan is a self-hosted, single-workspace website configuration assessment tool. It consists of a React dashboard and a local Node.js API backed by SQLite. The API binds to loopback by default and does not require third-party runtime packages.
 
 ## Requirements
