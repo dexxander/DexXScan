@@ -56,3 +56,9 @@ When the backend is offline, the dashboard can display its clearly marked local 
 npm run build
 npm run lint
 ```
+
+## Deploy the dashboard to Vercel
+
+Import this repository into Vercel with the project root set to the repository root. `vercel.json` configures the production build (`npm run build`), the `dist` output directory, and the SPA fallback for direct URL requests. Vercel can also detect Vite automatically; the checked-in settings make these build and routing choices explicit.
+
+This deploys the static dashboard only. The bundled API defaults to `http://127.0.0.1:8000`, and the backend intentionally accepts loopback connections and local browser origins only. As a result, a Vercel-hosted dashboard can show sample data but cannot run real assessments against the local backend. A remotely hosted backend would require a separate deployment design and security changes.
