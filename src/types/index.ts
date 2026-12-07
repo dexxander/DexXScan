@@ -78,6 +78,7 @@ export interface Scan {
   isDemo: boolean;
   moduleStatuses: ModuleExecutionStatus[];
   notes?: string;
+  warnings?: string[];
 }
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'informational';
@@ -180,5 +181,25 @@ export interface User {
   email: string;
   role: string;
   avatarUrl?: string;
-  workspace: string;
+  workspace?: string;
+}
+
+export interface Workspace {
+  id: string;
+  name: string;
+  role: 'admin' | 'member' | 'viewer';
+}
+
+export interface WorkspaceMember {
+  id: string;
+  name: string;
+  email: string;
+  role: 'admin' | 'member' | 'viewer';
+  active: boolean;
+}
+
+export interface AuthSession {
+  token: string;
+  user: User;
+  workspaces: Workspace[];
 }

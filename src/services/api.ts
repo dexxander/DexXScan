@@ -9,6 +9,9 @@ import {
   ScanModule,
   FindingStatus,
   VerificationStatus,
+  AuthSession,
+  Workspace,
+  WorkspaceMember,
 } from '../types';
 import {
   INITIAL_TARGETS,
@@ -16,16 +19,22 @@ import {
   INITIAL_FINDINGS,
   INITIAL_REPORTS,
   INITIAL_SETTINGS,
-  CURRENT_USER,
 } from '../data/mockData';
 
 const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '');
 export const API_BASE_URL = configuredApiBaseUrl || 'http://127.0.0.1:8000';
 
 async function backendRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = sessionStorage.getItem('dexxscan_session_token');
+  const workspaceId = sessionStorage.getItem('dexxscan_active_workspace');
   const response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(workspaceId ? { 'X-Workspace-Id': workspaceId } : {}),
+      ...init?.headers,
+    },
   });
   if (!response.ok) {
     let message = `Backend responded with HTTP status ${response.status}`;
@@ -47,7 +56,6 @@ const STORAGE_KEYS = {
   FINDINGS: 'dexxscan_findings',
   REPORTS: 'dexxscan_reports',
   SETTINGS: 'dexxscan_settings',
-  USER: 'dexxscan_user',
 };
 
 // Helper to initialize local storage data
@@ -81,6 +89,11 @@ export interface BackendHealthResponse {
   nmapStatus?: string;
   sslyzeStatus?: string;
   message: string;
+}
+
+export interface IntegrationHealth {
+  nmap: { status: string; version: string };
+  zap: { status: string; version: string };
 }
 
 // Check local assessment backend connection
@@ -129,17 +142,79 @@ export async function checkBackendConnection(): Promise<BackendHealthResponse> {
 
 // ---------------- AUTH SERVICE ----------------
 export const authService = {
-  async getCurrentUser(): Promise<User> {
-    return getStoredData(STORAGE_KEYS.USER, CURRENT_USER);
+  getStoredSession(): AuthSession | null {
+    try {
+      const token = sessionStorage.getItem('dexxscan_session_token');
+      const user = sessionStorage.getItem('dexxscan_session_user');
+      const workspaces = sessionStorage.getItem('dexxscan_workspaces');
+      if (!token || !user || !workspaces) return null;
+      return { token, user: JSON.parse(user), workspaces: JSON.parse(workspaces) };
+    } catch { return null; }
   },
-  async login(email: string): Promise<User> {
-    const user: User = { ...CURRENT_USER, email };
-    setStoredData(STORAGE_KEYS.USER, user);
-    return user;
+  saveSession(session: AuthSession): AuthSession {
+    sessionStorage.setItem('dexxscan_session_token', session.token);
+    sessionStorage.setItem('dexxscan_session_user', JSON.stringify(session.user));
+    sessionStorage.setItem('dexxscan_workspaces', JSON.stringify(session.workspaces));
+    if (!sessionStorage.getItem('dexxscan_active_workspace') || !session.workspaces.some((ws) => ws.id === sessionStorage.getItem('dexxscan_active_workspace')))
+      sessionStorage.setItem('dexxscan_active_workspace', session.workspaces[0]?.id || '');
+    return session;
+  },
+  async bootstrapStatus(): Promise<boolean> {
+    const data = await backendRequest<{ needsBootstrap: boolean }>('/auth/bootstrap-status');
+    return data.needsBootstrap;
+  },
+  async restoreSession(): Promise<AuthSession | null> {
+    const stored = this.getStoredSession();
+    if (!stored) return null;
+    try {
+      const data = await backendRequest<{ user: User; workspaces: Workspace[] }>('/auth/me');
+      return this.saveSession({ ...stored, user: data.user, workspaces: data.workspaces });
+    } catch {
+      this.clearSession();
+      return null;
+    }
+  },
+  async login(email: string, password: string): Promise<AuthSession> {
+    const result = await backendRequest<AuthSession>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    return this.saveSession(result);
+  },
+  async bootstrap(input: { name: string; email: string; password: string; workspaceName: string }): Promise<AuthSession> {
+    const result = await backendRequest<AuthSession>('/auth/bootstrap', { method: 'POST', body: JSON.stringify(input) });
+    return this.saveSession(result);
+  },
+  clearSession(): void {
+    sessionStorage.removeItem('dexxscan_session_token');
+    sessionStorage.removeItem('dexxscan_session_user');
+    sessionStorage.removeItem('dexxscan_workspaces');
+    sessionStorage.removeItem('dexxscan_active_workspace');
   },
   async logout(): Promise<void> {
-    // Session reset
+    try { await backendRequest<void>('/auth/logout', { method: 'POST' }); } catch { /* Clearing the browser session is sufficient when the API is offline. */ }
+    this.clearSession();
   },
+};
+
+export const workspaceService = {
+  async list(): Promise<Workspace[]> { return backendRequest<Workspace[]>('/workspaces'); },
+  async create(name: string): Promise<Workspace> { return backendRequest<Workspace>('/workspaces', { method: 'POST', body: JSON.stringify({ name }) }); },
+  async rename(workspaceId: string, name: string): Promise<Workspace> { return backendRequest<Workspace>(`/workspaces/${encodeURIComponent(workspaceId)}`, { method: 'PATCH', body: JSON.stringify({ name }) }); },
+  async listMembers(workspaceId: string): Promise<WorkspaceMember[]> { return backendRequest<WorkspaceMember[]>(`/workspaces/${encodeURIComponent(workspaceId)}/members`); },
+  async addMember(workspaceId: string, input: { name: string; email: string; password?: string; role: WorkspaceMember['role'] }): Promise<WorkspaceMember> {
+    return backendRequest<WorkspaceMember>(`/workspaces/${encodeURIComponent(workspaceId)}/members`, { method: 'POST', body: JSON.stringify(input) });
+  },
+  async setMemberRole(workspaceId: string, userId: string, role: WorkspaceMember['role']): Promise<void> {
+    await backendRequest<void>(`/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`, { method: 'PATCH', body: JSON.stringify({ role }) });
+  },
+  async removeMember(workspaceId: string, userId: string): Promise<void> {
+    await backendRequest<void>(`/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`, { method: 'DELETE' });
+  },
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await backendRequest<void>('/auth/password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
+  },
+};
+
+export const integrationService = {
+  async getStatus(): Promise<IntegrationHealth> { return backendRequest<IntegrationHealth>('/integrations/status'); },
 };
 
 // ---------------- TARGETS SERVICE ----------------

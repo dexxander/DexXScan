@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Sidebar,
   PageId,
@@ -15,6 +15,7 @@ import { VulnerabilityList } from './components/vulnerabilities/VulnerabilityLis
 import { ReportList } from './components/reports/ReportList';
 import { Analytics } from './components/analytics/Analytics';
 import { Settings } from './components/settings/Settings';
+import { Login } from './components/auth/Login';
 import {
   targetService,
   scanService,
@@ -22,6 +23,8 @@ import {
   reportService,
   settingsService,
   checkBackendConnection,
+  authService,
+  workspaceService,
 } from './services/api';
 import {
   Target,
@@ -32,10 +35,17 @@ import {
   ScanProfile,
   ScanModule,
   FindingStatus,
+  AuthSession,
 } from './types';
 import { INITIAL_SETTINGS } from './data/mockData';
 
-const MainApp: React.FC = () => {
+interface MainAppProps {
+  session: AuthSession | null;
+  onLogout: () => void;
+  onSessionChange: (session: AuthSession) => void;
+}
+
+const MainApp: React.FC<MainAppProps> = ({ session, onLogout, onSessionChange }) => {
   const { toast } = useToast();
 
   // Navigation State
@@ -48,6 +58,9 @@ const MainApp: React.FC = () => {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isBackendConnected, setIsBackendConnected] = useState(false);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState(() => sessionStorage.getItem('dexxscan_active_workspace') || session?.workspaces[0]?.id || '');
+  const loadGeneration = useRef(0);
+  const workspaceRef = useRef(activeWorkspaceId);
 
   // Data State
   const [targets, setTargets] = useState<Target[]>([]);
@@ -59,6 +72,7 @@ const MainApp: React.FC = () => {
 
   // Initial Data Load
   const loadInitialData = useCallback(async () => {
+    const generation = ++loadGeneration.current;
     try {
       const [tgtData, scnData, fndData, repData, settsData] = await Promise.all([
         targetService.getTargets(),
@@ -68,21 +82,23 @@ const MainApp: React.FC = () => {
         settingsService.getSettings(),
       ]);
 
+      if (generation !== loadGeneration.current) return;
       setTargets(tgtData);
       setScans(scnData);
       setFindings(fndData);
       setReports(repData);
-      setSettings(settsData);
+      const workspaceName = session?.workspaces.find((workspace) => workspace.id === activeWorkspaceId)?.name;
+      setSettings(workspaceName ? { ...settsData, general: { ...settsData.general, workspaceName } } : settsData);
 
       // Check backend ping
       const backendStatus = await checkBackendConnection();
-      setIsBackendConnected(backendStatus.connected);
+      if (generation === loadGeneration.current) setIsBackendConnected(backendStatus.connected);
     } catch (err) {
-      console.error('Error loading data:', err);
+      if (generation === loadGeneration.current) console.error('Error loading data:', err);
     } finally {
-      setIsLoading(false);
+      if (generation === loadGeneration.current) setIsLoading(false);
     }
-  }, []);
+  }, [activeWorkspaceId, session]);
 
   useEffect(() => {
     loadInitialData();
@@ -91,10 +107,12 @@ const MainApp: React.FC = () => {
   useEffect(() => {
     if (!scans.some((scan) => ['queued', 'running', 'processing'].includes(scan.status))) return;
     const timer = window.setInterval(async () => {
+      const pollingWorkspaceId = activeWorkspaceId;
       try {
         const [latestScans, latestFindings, latestTargets] = await Promise.all([
           scanService.getScans(), findingService.getFindings(), targetService.getTargets(),
         ]);
+        if (workspaceRef.current !== pollingWorkspaceId) return;
         setScans(latestScans);
         setFindings(latestFindings);
         setTargets(latestTargets);
@@ -103,7 +121,7 @@ const MainApp: React.FC = () => {
       }
     }, 2000);
     return () => window.clearInterval(timer);
-  }, [scans]);
+  }, [scans, activeWorkspaceId]);
 
   // Periodic or manual backend check
   const handleRefreshBackend = async () => {
@@ -205,6 +223,20 @@ const MainApp: React.FC = () => {
   const handleSaveSettings = async (newSettings: SystemSettings) => {
     const updated = await settingsService.updateSettings(newSettings);
     setSettings(updated);
+    const activeWorkspace = session?.workspaces.find((workspace) => workspace.id === activeWorkspaceId);
+    if (session && activeWorkspace?.role === 'admin' && newSettings.general.workspaceName.trim() && newSettings.general.workspaceName.trim() !== activeWorkspace.name) {
+      const renamed = await workspaceService.rename(activeWorkspaceId, newSettings.general.workspaceName.trim());
+      onSessionChange(authService.saveSession({ ...session, workspaces: session.workspaces.map((workspace) => workspace.id === renamed.id ? renamed : workspace) }));
+    }
+  };
+
+  const handleSelectWorkspace = (workspaceId: string) => {
+    loadGeneration.current++;
+    workspaceRef.current = workspaceId;
+    sessionStorage.setItem('dexxscan_active_workspace', workspaceId);
+    setActiveWorkspaceId(workspaceId);
+    setTargets([]); setScans([]); setFindings([]); setReports([]);
+    setIsLoading(true);
   };
 
   // Selected scan for details
@@ -219,6 +251,8 @@ const MainApp: React.FC = () => {
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
         isBackendConnected={isBackendConnected}
+        session={session}
+        activeWorkspaceId={activeWorkspaceId}
       />
 
       {/* Main Content Area */}
@@ -229,6 +263,15 @@ const MainApp: React.FC = () => {
           onNavigate={handleNavigate}
           onOpenSearch={() => setIsSearchOpen(true)}
           isBackendConnected={isBackendConnected}
+          session={session}
+          activeWorkspaceId={activeWorkspaceId}
+          onSelectWorkspace={handleSelectWorkspace}
+          onWorkspaceCreated={(workspace) => {
+            if (!session) return;
+            onSessionChange(authService.saveSession({ ...session, workspaces: [...session.workspaces, workspace] }));
+            handleSelectWorkspace(workspace.id);
+          }}
+          onLogout={onLogout}
           onRefreshBackend={handleRefreshBackend}
         />
 
@@ -323,6 +366,8 @@ const MainApp: React.FC = () => {
                   onSaveSettings={handleSaveSettings}
                   isBackendConnected={isBackendConnected}
                   onRefreshBackend={handleRefreshBackend}
+                  session={session}
+                  activeWorkspaceId={activeWorkspaceId}
                 />
               )}
             </>
@@ -343,10 +388,31 @@ const MainApp: React.FC = () => {
   );
 };
 
+const AuthGate: React.FC = () => {
+  const [mode, setMode] = useState<'checking' | 'setup' | 'login' | 'demo' | 'app'>('checking');
+  const [session, setSession] = useState<AuthSession | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const backend = await checkBackendConnection();
+      if (cancelled) return;
+      if (!backend.connected) { setMode('demo'); return; }
+      const restored = await authService.restoreSession();
+      if (cancelled) return;
+      if (restored) { setSession(restored); setMode('app'); return; }
+      try { setMode(await authService.bootstrapStatus() ? 'setup' : 'login'); }
+      catch { setMode('login'); }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  if (mode === 'checking') return <div className="min-h-screen bg-background flex items-center justify-center text-xs text-text-muted">Connecting to local backend…</div>;
+  if (mode === 'setup' || mode === 'login') return <Login needsBootstrap={mode === 'setup'} onLogin={async (email, password) => { const result = await authService.login(email, password); setSession(result); setMode('app'); return result; }} onBootstrap={async (input) => { const result = await authService.bootstrap(input); setSession(result); setMode('app'); return result; }} />;
+  if (mode === 'demo') return <MainApp session={null} onLogout={() => undefined} onSessionChange={() => undefined} />;
+  return <MainApp session={session} onLogout={() => { void authService.logout(); setSession(null); setMode('login'); }} onSessionChange={setSession} />;
+};
+
 export default function App() {
-  return (
-    <ToastProvider>
-      <MainApp />
-    </ToastProvider>
-  );
+  return <ToastProvider><AuthGate /></ToastProvider>;
 }

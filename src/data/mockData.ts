@@ -333,8 +333,8 @@ export const INITIAL_SCANS: Scan[] = [
       { id: 'ssl_tls', name: 'SSL/TLS Assessment', description: 'SSLyze protocol cipher, cert validity check', status: 'completed', findingsCount: 1, duration: '45s', completedAt: '14:23:17' },
       { id: 'cookie_security', name: 'Cookie Security', description: 'SameSite, Secure, HttpOnly attributes', status: 'completed', findingsCount: 0, duration: '18s', completedAt: '14:23:35' },
       { id: 'dns_security', name: 'DNS Security', description: 'CAA, DNSSEC, SPF, DMARC, AXFR check', status: 'completed', findingsCount: 1, duration: '34s', completedAt: '14:24:09' },
-      { id: 'network_exposure', name: 'Network Exposure', description: 'Nmap safe port and banner fingerprinting', status: 'completed', findingsCount: 0, duration: '1m 40s', completedAt: '14:25:49' },
-      { id: 'web_vulnerabilities', name: 'Web Vulnerabilities', description: 'OWASP ZAP passive inspection & SQLi checks', status: 'completed', findingsCount: 1, duration: '2m 56s', completedAt: '14:28:45' }
+      { id: 'network_exposure', name: 'Network Exposure', description: 'Fixed common-port TCP reachability checks', status: 'completed', findingsCount: 0, duration: '1m 40s', completedAt: '14:25:49' },
+      { id: 'web_vulnerabilities', name: 'Passive Web Assessment', description: 'Bounded same-origin crawl and response metadata checks', status: 'completed', findingsCount: 1, duration: '2m 56s', completedAt: '14:28:45' }
     ]
   },
   {
@@ -516,9 +516,9 @@ export const INITIAL_SETTINGS: SystemSettings = {
   },
   integrations: {
     fastApiUrl: 'http://127.0.0.1:8000',
-    owaspZapEndpoint: 'http://127.0.0.1:8080',
+    owaspZapEndpoint: '',
     owaspZapApiKey: '',
-    nmapPath: 'C:\\Program Files (x86)\\Nmap\\nmap.exe',
+    nmapPath: '',
     sslyzeEnabled: true,
   },
   security: {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Settings as SettingsIcon,
   Sliders,
@@ -13,18 +13,22 @@ import {
   Terminal,
   Activity,
   Lock,
+  Trash2,
 } from 'lucide-react';
 import { SystemSettings } from '../../types';
 import { Button } from '../common/Button';
 import { DemoNotice } from '../common/DemoNotice';
 import { useToast } from '../common/ToastContext';
-import { API_BASE_URL, checkBackendConnection, BackendHealthResponse } from '../../services/api';
+import { API_BASE_URL, checkBackendConnection, BackendHealthResponse, integrationService, IntegrationHealth, workspaceService } from '../../services/api';
+import { AuthSession, WorkspaceMember } from '../../types';
 
 interface SettingsProps {
   settings: SystemSettings;
   onSaveSettings: (settings: SystemSettings) => Promise<void>;
   isBackendConnected: boolean;
   onRefreshBackend: () => void;
+  session: AuthSession | null;
+  activeWorkspaceId: string;
 }
 
 export const Settings: React.FC<SettingsProps> = ({
@@ -32,6 +36,8 @@ export const Settings: React.FC<SettingsProps> = ({
   onSaveSettings,
   isBackendConnected,
   onRefreshBackend,
+  session,
+  activeWorkspaceId,
 }) => {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<'general' | 'scanning' | 'integrations' | 'security'>('integrations');
@@ -39,6 +45,28 @@ export const Settings: React.FC<SettingsProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [isCheckingBackend, setIsCheckingBackend] = useState(false);
   const [backendHealthInfo, setBackendHealthInfo] = useState<BackendHealthResponse | null>(null);
+  const [integrationHealth, setIntegrationHealth] = useState<IntegrationHealth | null>(null);
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [memberName, setMemberName] = useState('');
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberPassword, setMemberPassword] = useState('');
+  const [memberRole, setMemberRole] = useState<WorkspaceMember['role']>('member');
+  const [memberBusy, setMemberBusy] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const currentWorkspace = session?.workspaces.find((workspace) => workspace.id === activeWorkspaceId);
+
+  useEffect(() => { setFormData(initialSettings); }, [initialSettings]);
+  useEffect(() => { setIntegrationHealth(null); }, [activeWorkspaceId]);
+
+  useEffect(() => {
+    if (activeTab !== 'security' || !session || currentWorkspace?.role !== 'admin') return;
+    setMembers([]);
+    void workspaceService.listMembers(activeWorkspaceId).then(setMembers).catch((error) => {
+      toast({ type: 'error', title: 'Could not load workspace accounts', message: error instanceof Error ? error.message : undefined });
+    });
+  }, [activeTab, activeWorkspaceId, currentWorkspace?.role, session, toast]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,6 +90,10 @@ export const Settings: React.FC<SettingsProps> = ({
     try {
       const result = await checkBackendConnection();
       setBackendHealthInfo(result);
+      if (result.connected) {
+        try { setIntegrationHealth(await integrationService.getStatus()); }
+        catch { setIntegrationHealth(null); }
+      }
       setIsCheckingBackend(false);
       onRefreshBackend();
 
@@ -86,6 +118,43 @@ export const Settings: React.FC<SettingsProps> = ({
         message: 'Could not contact backend at specified host.',
       });
     }
+  };
+
+  const handleAddMember = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setMemberBusy(true);
+    try {
+      const member = await workspaceService.addMember(activeWorkspaceId, { name: memberName, email: memberEmail, password: memberPassword, role: memberRole });
+      setMembers((current) => [...current, member]);
+      setMemberName(''); setMemberEmail(''); setMemberPassword(''); setMemberRole('member');
+      toast({ type: 'success', title: 'Workspace account added', message: `${member.email} can now sign in.` });
+    } catch (error) {
+      toast({ type: 'error', title: 'Could not add account', message: error instanceof Error ? error.message : undefined });
+    } finally { setMemberBusy(false); }
+  };
+
+  const handleMemberRole = async (member: WorkspaceMember, role: WorkspaceMember['role']) => {
+    try {
+      await workspaceService.setMemberRole(activeWorkspaceId, member.id, role);
+      setMembers((current) => current.map((item) => item.id === member.id ? { ...item, role } : item));
+    } catch (error) { toast({ type: 'error', title: 'Could not update account role', message: error instanceof Error ? error.message : undefined }); }
+  };
+
+  const handleRemoveMember = async (member: WorkspaceMember) => {
+    try {
+      await workspaceService.removeMember(activeWorkspaceId, member.id);
+      setMembers((current) => current.filter((item) => item.id !== member.id));
+    } catch (error) { toast({ type: 'error', title: 'Could not remove account', message: error instanceof Error ? error.message : undefined }); }
+  };
+
+  const handleChangePassword = async (event: React.FormEvent) => {
+    event.preventDefault(); setPasswordBusy(true);
+    try {
+      await workspaceService.changePassword(currentPassword, newPassword);
+      setCurrentPassword(''); setNewPassword('');
+      toast({ type: 'success', title: 'Password updated', message: 'Other active sessions have been signed out.' });
+    } catch (error) { toast({ type: 'error', title: 'Could not update password', message: error instanceof Error ? error.message : undefined }); }
+    finally { setPasswordBusy(false); }
   };
 
   return (
@@ -190,7 +259,7 @@ export const Settings: React.FC<SettingsProps> = ({
                     onClick={handleTestBackend}
                     leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
                   >
-                    Test Connection
+                    Test Tools
                   </Button>
                 </div>
               </div>
@@ -234,12 +303,25 @@ export const Settings: React.FC<SettingsProps> = ({
                   npm run backend
                 </pre>
               </div>
+              {integrationHealth && <div className="grid md:grid-cols-2 gap-3 text-[11px]">
+                <div className="p-3 rounded-lg border border-border bg-sidebar"><span className="text-text-muted">Nmap: </span><span className="text-text-main">{integrationHealth.nmap.status}</span>{integrationHealth.nmap.version && <p className="text-text-muted mt-1 font-mono">{integrationHealth.nmap.version}</p>}</div>
+                <div className="p-3 rounded-lg border border-border bg-sidebar"><span className="text-text-muted">OWASP ZAP: </span><span className="text-text-main">{integrationHealth.zap.status}</span>{integrationHealth.zap.version && <p className="text-text-muted mt-1 font-mono">{integrationHealth.zap.version}</p>}</div>
+              </div>}
             </div>
 
             <div className="bg-card border border-border rounded-xl p-5 text-xs text-text-secondary space-y-2">
               <h3 className="font-semibold text-text-main">Available assessment modules</h3>
-              <p>HTTP security headers, TLS certificate validity, cookie flags, and DNS CAA/SPF/DMARC checks run locally.</p>
-              <p>Port scanning, web crawling, OWASP ZAP, and SSLyze integrations are not installed and are not advertised as active capabilities.</p>
+              <p>HTTP security headers, TLS certificate validity, cookie flags, and DNS CAA/SPF/DMARC checks run locally. Network checks use Nmap when configured and otherwise use built-in TCP connects on the same fixed port list.</p>
+              <p>OWASP ZAP is optional and limited to its same-origin passive spider; form processing is disabled and active scan is never invoked. DexXScan’s built-in crawler fetches at most 10 same-origin pages.</p>
+            </div>
+            <div className="bg-card border border-border rounded-xl p-5 space-y-4 text-xs">
+              <h3 className="font-semibold text-text-main">Optional local security tools</h3>
+              <p className="text-text-secondary">Nmap uses TCP connect checks on the same fixed port list. ZAP is limited to a same-origin passive spider (depth 3, one child per page); form processing and active scan are disabled. ZAP must listen on loopback.</p>
+              <div className="grid md:grid-cols-2 gap-4">
+                <label className="space-y-1.5"><span className="block font-semibold text-text-main">Nmap executable path</span><input value={formData.integrations.nmapPath} onChange={(event) => setFormData({ ...formData, integrations: { ...formData.integrations, nmapPath: event.target.value } })} placeholder="/usr/bin/nmap" className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg font-mono outline-none focus:border-accent-primary" /><span className="block text-[11px] text-text-muted">Leave blank to use the built-in TCP checks only.</span></label>
+                <label className="space-y-1.5"><span className="block font-semibold text-text-main">OWASP ZAP local API URL</span><input value={formData.integrations.owaspZapEndpoint} onChange={(event) => setFormData({ ...formData, integrations: { ...formData.integrations, owaspZapEndpoint: event.target.value } })} placeholder="http://127.0.0.1:8080" className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg font-mono outline-none focus:border-accent-primary" /><span className="block text-[11px] text-text-muted">Loopback URLs only. Leave blank to disable ZAP.</span></label>
+                <label className="space-y-1.5 md:col-span-2"><span className="block font-semibold text-text-main">ZAP API key</span><input type="password" autoComplete="new-password" value={formData.integrations.owaspZapApiKey} onChange={(event) => setFormData({ ...formData, integrations: { ...formData.integrations, owaspZapApiKey: event.target.value } })} className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg font-mono outline-none focus:border-accent-primary" /><span className="block text-[11px] text-text-muted">Stored in the local workspace database. Keep the API private.</span></label>
+              </div>
             </div>
           </div>
         )}
@@ -253,7 +335,7 @@ export const Settings: React.FC<SettingsProps> = ({
               <li>HTTPS requests and TLS handshakes have an 8-second timeout.</li>
               <li>HTTP checks make one GET request and do not follow redirects.</li>
               <li>Targets that resolve to private, reserved, or IPv6 addresses are rejected.</li>
-              <li>The API binds to the local machine and is not an authenticated network service.</li>
+              <li>The API binds to the local machine and requires a signed-in account for workspace data.</li>
             </ul>
           </div>
         )}
@@ -322,12 +404,30 @@ export const Settings: React.FC<SettingsProps> = ({
 
         {/* TAB 4: Security boundaries */}
         {activeTab === 'security' && (
-          <div className="bg-card border border-border rounded-xl p-5 space-y-4 text-xs">
-            <h3 className="text-sm font-semibold text-text-main pb-2 border-b border-border">
-              Authentication and audit logging
-            </h3>
-            <p className="text-text-secondary">This single-workspace local backend does not provide user accounts, session controls, two-factor authentication, or a tamper-resistant audit log.</p>
-            <p className="text-text-secondary">Keep the service on a trusted machine. Do not expose port 8000 to other devices.</p>
+          <div className="space-y-4">
+            <div className="bg-card border border-border rounded-xl p-5 space-y-2 text-xs">
+              <h3 className="text-sm font-semibold text-text-main pb-2 border-b border-border">Local accounts and workspace access</h3>
+              <p className="text-text-secondary">Passwords are stored as scrypt hashes. Sessions expire after 8 hours and password changes revoke other sessions. Workspace roles are admin, member, and read-only viewer.</p>
+              <p className="text-text-secondary">Keep the service on a trusted machine and do not expose port 8000 to other devices.</p>
+            </div>
+            {session && currentWorkspace?.role === 'admin' ? <div className="bg-card border border-border rounded-xl p-5 space-y-4 text-xs">
+              <div><h3 className="text-sm font-semibold text-text-main">Manage {currentWorkspace.name} accounts</h3><p className="text-text-secondary mt-1">Adding an email already in DexXScan grants this workspace access to its existing account. For a new account, set its initial password and share it directly with the user; DexXScan does not send email invitations.</p></div>
+              <div className="divide-y divide-border border-y border-border">
+                {members.map((member) => <div key={member.id} className="py-2.5 flex items-center justify-between gap-3"><div className="min-w-0"><p className="text-text-main font-medium truncate">{member.name}</p><p className="text-text-muted truncate">{member.email}</p></div><select disabled={member.id === session.user.id} aria-label={`Role for ${member.email}`} value={member.role} onChange={(event) => void handleMemberRole(member, event.target.value as WorkspaceMember['role'])} className="px-2 py-1.5 bg-sidebar border border-border rounded text-[10px] disabled:opacity-50"><option value="admin">Admin</option><option value="member">Member</option><option value="viewer">Viewer</option></select>{member.id !== session.user.id && <button aria-label={`Remove ${member.email}`} onClick={() => void handleRemoveMember(member)} className="p-1.5 text-text-muted hover:text-red-300"><Trash2 className="w-3.5 h-3.5" /></button>}</div>)}
+              </div>
+              <form onSubmit={handleAddMember} className="grid md:grid-cols-2 gap-3">
+                <input required value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Name" className="px-3 py-2 bg-sidebar border border-border rounded-lg outline-none" />
+                <input required type="email" value={memberEmail} onChange={(event) => setMemberEmail(event.target.value)} placeholder="Email" className="px-3 py-2 bg-sidebar border border-border rounded-lg outline-none" />
+                <input minLength={12} type="password" value={memberPassword} onChange={(event) => setMemberPassword(event.target.value)} placeholder="Password for new account (12+ characters)" className="px-3 py-2 bg-sidebar border border-border rounded-lg outline-none" />
+                <select value={memberRole} onChange={(event) => setMemberRole(event.target.value as WorkspaceMember['role'])} className="px-3 py-2 bg-sidebar border border-border rounded-lg outline-none"><option value="member">Member</option><option value="viewer">Read-only viewer</option><option value="admin">Administrator</option></select>
+                <div className="md:col-span-2 flex justify-end"><Button type="submit" size="sm" isLoading={memberBusy}>Add account to workspace</Button></div>
+              </form>
+            </div> : <div className="bg-card border border-border rounded-xl p-5 text-xs text-text-secondary">You need the workspace admin role to manage accounts. Current role: {currentWorkspace?.role || 'demo'}.</div>}
+            {session && <form onSubmit={handleChangePassword} className="bg-card border border-border rounded-xl p-5 space-y-3 text-xs">
+              <div><h3 className="text-sm font-semibold text-text-main">Change your password</h3><p className="text-text-secondary mt-1">Use at least 12 characters. Other active sessions will be revoked.</p></div>
+              <div className="grid md:grid-cols-2 gap-3"><input required type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} placeholder="Current password" className="px-3 py-2 bg-sidebar border border-border rounded-lg outline-none" /><input required minLength={12} type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} placeholder="New password (12+ characters)" className="px-3 py-2 bg-sidebar border border-border rounded-lg outline-none" /></div>
+              <div className="flex justify-end"><Button type="submit" size="sm" isLoading={passwordBusy}>Update password</Button></div>
+            </form>}
           </div>
         )}
 

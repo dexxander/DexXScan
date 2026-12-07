@@ -15,6 +15,8 @@ import {
 import { PageId } from './Sidebar';
 import { Button } from '../common/Button';
 import { CURRENT_USER } from '../../data/mockData';
+import { AuthSession, Workspace } from '../../types';
+import { workspaceService } from '../../services/api';
 
 interface HeaderProps {
   activePage: PageId;
@@ -22,6 +24,11 @@ interface HeaderProps {
   onOpenSearch: () => void;
   isBackendConnected: boolean;
   onRefreshBackend: () => void;
+  session: AuthSession | null;
+  activeWorkspaceId: string;
+  onSelectWorkspace: (id: string) => void;
+  onWorkspaceCreated: (workspace: Workspace) => void;
+  onLogout: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -30,9 +37,19 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenSearch,
   isBackendConnected,
   onRefreshBackend,
+  session,
+  activeWorkspaceId,
+  onSelectWorkspace,
+  onWorkspaceCreated,
+  onLogout,
 }) => {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showCreateWorkspace, setShowCreateWorkspace] = useState(false);
+  const [newWorkspaceName, setNewWorkspaceName] = useState('');
+  const [workspaceError, setWorkspaceError] = useState('');
+  const [creatingWorkspace, setCreatingWorkspace] = useState(false);
+  const displayUser = session?.user || CURRENT_USER;
 
   const pageTitles: Record<PageId, { title: string; subtitle: string; category: string }> = {
     dashboard: {
@@ -235,14 +252,33 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           {showProfileMenu && (
-            <div className="absolute right-0 mt-2 w-64 bg-card border border-border rounded-xl shadow-2xl p-3 z-50">
+            <div className="absolute right-0 mt-2 w-72 bg-card border border-border rounded-xl shadow-2xl p-3 z-50">
               <div className="pb-3 border-b border-border">
-                <p className="text-sm font-semibold text-text-main">{CURRENT_USER.name}</p>
-                <p className="text-xs text-text-secondary truncate">{CURRENT_USER.email}</p>
+                <p className="text-sm font-semibold text-text-main">{displayUser.name}</p>
+                <p className="text-xs text-text-secondary truncate">{displayUser.email}</p>
                 <span className="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-elevated border border-border text-accent-primary">
-                  {CURRENT_USER.role}
+                  {session?.workspaces.find((workspace) => workspace.id === activeWorkspaceId)?.role || displayUser.role}
                 </span>
               </div>
+              {session && <div className="py-3 border-b border-border space-y-2">
+                <label className="block text-[10px] uppercase tracking-wider text-text-muted font-mono">Workspace</label>
+                <select value={activeWorkspaceId} onChange={(event) => onSelectWorkspace(event.target.value)} className="w-full px-2.5 py-2 bg-sidebar border border-border rounded-lg text-xs text-text-main outline-none">
+                  {session.workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name} · {workspace.role}</option>)}
+                </select>
+                <button onClick={() => { setWorkspaceError(''); setNewWorkspaceName(''); setShowCreateWorkspace((visible) => !visible); }} className="text-xs text-accent-primary hover:underline">
+                  {showCreateWorkspace ? 'Cancel workspace creation' : '+ Create workspace'}
+                </button>
+                {showCreateWorkspace && <div className="space-y-2">
+                  <input autoFocus value={newWorkspaceName} onChange={(event) => setNewWorkspaceName(event.target.value)} placeholder="Workspace name" className="w-full px-2.5 py-2 bg-sidebar border border-border rounded-lg text-xs outline-none focus:border-accent-primary" />
+                  {workspaceError && <p className="text-[11px] text-red-300">{workspaceError}</p>}
+                  <Button size="sm" isLoading={creatingWorkspace} disabled={!newWorkspaceName.trim()} onClick={async () => {
+                    setCreatingWorkspace(true); setWorkspaceError('');
+                    try { const workspace = await workspaceService.create(newWorkspaceName.trim()); onWorkspaceCreated(workspace); setNewWorkspaceName(''); setShowCreateWorkspace(false); }
+                    catch (error) { setWorkspaceError(error instanceof Error ? error.message : 'Could not create workspace.'); }
+                    finally { setCreatingWorkspace(false); }
+                  }}>Create and switch</Button>
+                </div>}
+              </div>}
               <div className="py-2 space-y-1 text-xs">
                 <button
                   onClick={() => {
@@ -265,10 +301,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               </div>
               <div className="pt-2 border-t border-border">
-                <div className="text-[11px] text-amber-300 bg-amber-950/30 p-2 rounded border border-amber-900/40">
-                  <ShieldAlert className="w-3 h-3 inline mr-1" />
-                  Demonstration Mode Active
-                </div>
+                {session ? <button onClick={onLogout} className="w-full text-left px-2 py-2 rounded text-xs text-text-secondary hover:text-red-300 hover:bg-red-950/30">Sign out</button> : <div className="text-[11px] text-amber-300 bg-amber-950/30 p-2 rounded border border-amber-900/40"><ShieldAlert className="w-3 h-3 inline mr-1" />Demonstration Mode Active</div>}
               </div>
             </div>
           )}

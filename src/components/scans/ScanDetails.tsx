@@ -44,7 +44,7 @@ export const ScanDetails: React.FC<ScanDetailsProps> = ({
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   // Filter findings for this scan
-  const scanFindings = findings.filter((f) => f.scanId === scan.id || f.targetId === scan.targetId);
+  const scanFindings = findings.filter((f) => f.scanId === scan.id);
 
   const filteredCategoryFindings = activeCategoryTab === 'all'
     ? scanFindings
@@ -80,6 +80,7 @@ export const ScanDetails: React.FC<ScanDetailsProps> = ({
     <div className="space-y-6 max-w-6xl mx-auto">
       {/* Banner */}
       <DemoNotice variant="card" onOpenSettings={() => onNavigate('settings')} />
+      {scan.warnings && scan.warnings.length > 0 && <div className="p-3 rounded-lg border border-amber-800/60 bg-amber-950/20 text-xs text-amber-200 space-y-1">{scan.warnings.map((warning) => <p key={warning}>{warning}</p>)}</div>}
 
       {/* Top Navigation Back Bar */}
       <div className="flex items-center justify-between">

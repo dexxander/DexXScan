@@ -62,14 +62,19 @@ export const NewScan: React.FC<NewScanProps> = ({
   const [scanNotes, setScanNotes] = useState<string>('');
   const [isLaunching, setIsLaunching] = useState<boolean>(false);
 
-  const availableModules: ScanModule[] = ['http_headers', 'ssl_tls', 'cookie_security', 'dns_security'];
+  const availableModules: ScanModule[] = ['http_headers', 'ssl_tls', 'cookie_security', 'dns_security', 'network_exposure', 'web_vulnerabilities'];
 
   const selectedTarget = targets.find((t) => t.id === selectedTargetId);
 
   // Profile presets
   const handleProfileChange = (profile: ScanProfile) => {
     setSelectedProfile(profile);
-    if (profile !== 'custom') setSelectedModules([...availableModules]);
+    const presets: Record<Exclude<ScanProfile, 'custom'>, ScanModule[]> = {
+      quick: ['http_headers', 'ssl_tls', 'cookie_security'],
+      standard: ['http_headers', 'ssl_tls', 'cookie_security', 'dns_security'],
+      comprehensive: [...availableModules],
+    };
+    if (profile !== 'custom') setSelectedModules(presets[profile]);
   };
 
   const toggleModule = (mod: ScanModule) => {
@@ -130,19 +135,19 @@ export const NewScan: React.FC<NewScanProps> = ({
     },
     {
       id: 'network_exposure',
-      title: 'Network Exposure & Service Fingerprinting',
-      description: 'Port discovery is not implemented in this self-hosted release.',
-      tool: 'Unavailable',
-      badge: 'Not available',
-      isActiveVector: true,
+      title: 'Network Exposure',
+      description: 'Check TCP reachability on five fixed ports. Uses Nmap when configured, otherwise built-in connect checks; no service probes are sent.',
+      tool: 'Optional Nmap',
+      badge: 'Low impact',
+      isActiveVector: false,
     },
     {
       id: 'web_vulnerabilities',
-      title: 'Web Vulnerability Assessment',
-      description: 'Web application crawling and vulnerability probing are not implemented in this release.',
-      tool: 'Unavailable',
-      badge: 'Not available',
-      isActiveVector: true,
+      title: 'Passive Web Assessment',
+      description: 'Run a same-origin passive ZAP spider when configured and a built-in crawl capped at 10 pages. Form processing and active scanning are disabled.',
+      tool: 'Optional OWASP ZAP',
+      badge: 'Low impact',
+      isActiveVector: false,
     },
   ];
 
@@ -206,7 +211,7 @@ export const NewScan: React.FC<NewScanProps> = ({
           </span>
         </h2>
         <p className="text-sm text-text-secondary mt-1">
-          Configure scoped vulnerability testing against verified web targets.
+          Configure bounded security checks against verified web targets.
         </p>
       </div>
 
@@ -386,13 +391,15 @@ export const NewScan: React.FC<NewScanProps> = ({
               <span className="text-[10px] font-mono text-amber-400">~15 mins</span>
             </div>
             <p className="text-[11px] text-text-secondary leading-normal mb-3">
-              Repeat the supported passive configuration checks. No active network probes are run.
+              Includes the fixed-port TCP connect checks and bounded same-origin web review. ZAP, when configured, runs passive rules only.
             </p>
             <ul className="text-[10px] text-text-muted space-y-1 font-mono">
               <li>• All Standard Scan checks</li>
               <li>• HTTP headers and cookies</li>
               <li>• TLS certificate validity</li>
               <li>• Public DNS mail and CAA records</li>
+              <li>• Five fixed TCP ports</li>
+              <li>• Same-origin web checks</li>
             </ul>
           </div>
 

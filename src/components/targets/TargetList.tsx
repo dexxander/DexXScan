@@ -115,7 +115,7 @@ export const TargetList: React.FC<TargetListProps> = ({
       toast({
         type: 'success',
         title: 'Target Verified Successfully',
-        message: `${target.domain} DNS TXT ownership confirmed. Passive assessments are now enabled.`,
+        message: `${target.domain} ownership confirmed. Assessments are now enabled.`,
       });
     } catch (error) {
       toast({ type: 'error', title: 'Verification Check Failed', message: error instanceof Error ? error.message : undefined });
@@ -420,12 +420,12 @@ export const TargetList: React.FC<TargetListProps> = ({
                     type="radio"
                     name="method"
                     checked={newMethod === 'http_file'}
-                    disabled
                     className="accent-accent-primary"
+                    onChange={() => setNewMethod('http_file')}
                   />
                 </div>
                 <span className="text-[10px] text-text-muted">
-                  HTTP file verification is not available yet
+                  Publish a challenge file over HTTPS on the target
                 </span>
               </label>
             </div>
@@ -473,7 +473,7 @@ export const TargetList: React.FC<TargetListProps> = ({
           isOpen={true}
           onClose={() => setSelectedVerifyTarget(null)}
           title={`Ownership Verification: ${selectedVerifyTarget.domain}`}
-          subtitle="Prove DNS ownership to unlock passive configuration assessments."
+          subtitle={`Prove ownership to unlock assessments using ${selectedVerifyTarget.verificationMethod === 'http_file' ? 'the HTTPS challenge file' : 'a DNS TXT record'}.`}
           maxWidth="lg"
           icon={<CheckCircle2 className="w-5 h-5 text-accent-primary" />}
         >
@@ -481,12 +481,12 @@ export const TargetList: React.FC<TargetListProps> = ({
             <div className="p-3 rounded-lg bg-blue-950/30 border border-blue-900/50 text-blue-200">
               <p className="font-semibold">Verification Instructions</p>
               <p className="text-[11px] text-blue-200/80 mt-1">
-                To prevent unauthorized network scanning against external organizations, DexXScan checks the DNS TXT challenge from the backend before allowing an assessment.
+                To prevent unauthorized checks against external organizations, DexXScan verifies this challenge from the backend before allowing an assessment.
               </p>
             </div>
 
             {/* Method A: DNS TXT */}
-            <div className="p-3.5 rounded-xl border border-border bg-sidebar space-y-2">
+            {selectedVerifyTarget.verificationMethod !== 'http_file' && <div className="p-3.5 rounded-xl border border-border bg-sidebar space-y-2">
               <div className="flex items-center justify-between">
                 <span className="font-mono font-semibold text-text-main text-xs uppercase">
                   DNS TXT Ownership Verification
@@ -537,10 +537,10 @@ export const TargetList: React.FC<TargetListProps> = ({
                   </div>
                 </div>
               </div>
-            </div>
+            </div>}
 
             {/* Method B: HTTP Well-known File */}
-            <div className="p-3.5 rounded-xl border border-border bg-sidebar space-y-2">
+            {selectedVerifyTarget.verificationMethod === 'http_file' && <div className="p-3.5 rounded-xl border border-border bg-sidebar space-y-2">
               <span className="font-mono font-semibold text-text-main text-xs uppercase">
                 Option 2: HTTP Challenge File
               </span>
@@ -563,13 +563,20 @@ export const TargetList: React.FC<TargetListProps> = ({
                   <Copy className="w-3.5 h-3.5" />
                 </button>
               </div>
-            </div>
+              <div className="space-y-1">
+                <span className="text-text-muted">File contents (exactly):</span>
+                <div className="font-mono text-[11px] bg-card p-2.5 rounded-lg border border-border flex items-center justify-between gap-2">
+                  <span className="text-accent-primary select-all break-all">{selectedVerifyTarget.verificationToken}</span>
+                  <button onClick={() => copyToClipboard(selectedVerifyTarget.verificationToken, 'Challenge Token')} className="text-text-muted hover:text-white shrink-0"><Copy className="w-3.5 h-3.5" /></button>
+                </div>
+              </div>
+            </div>}
 
             {/* Modal Actions */}
             <div className="flex items-center justify-between pt-3 border-t border-border">
               <div className="flex items-center gap-1.5 text-text-muted text-[11px]">
                 <Clock className="w-3.5 h-3.5" />
-                <span>DNS propagation may take 1-5 minutes</span>
+                <span>{selectedVerifyTarget.verificationMethod === 'http_file' ? 'Publish the file over HTTPS before checking' : 'DNS propagation may take 1-5 minutes'}</span>
               </div>
               <div className="flex items-center gap-2">
                 <Button variant="ghost" onClick={() => setSelectedVerifyTarget(null)}>
@@ -581,7 +588,7 @@ export const TargetList: React.FC<TargetListProps> = ({
                   onClick={() => handleRunVerificationCheck(selectedVerifyTarget)}
                   leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
                 >
-                  {isVerifying ? 'Validating DNS...' : 'Verify Challenge Now'}
+                  {isVerifying ? 'Checking challenge...' : 'Verify Challenge Now'}
                 </Button>
               </div>
             </div>

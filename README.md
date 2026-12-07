@@ -1,6 +1,6 @@
 # DexXScan (Still in development)
 
-DexXScan is a self-hosted, single-workspace website configuration assessment tool. It consists of a React dashboard and a local Node.js API backed by SQLite. The API binds to loopback by default and does not require third-party runtime packages.
+DexXScan is a self-hosted website security assessment tool with local accounts and multiple isolated workspaces. It consists of a React dashboard and a local Node.js API backed by SQLite. The API binds to loopback by default; Nmap and OWASP ZAP are optional local integrations.
 
 ## Requirements
 
@@ -34,14 +34,19 @@ The API stores workspace data in `server/data.sqlite`. Set `DEXXSCAN_DB_FILE` to
 ## What works
 
 - Register targets after affirming authorization.
-- Verify target ownership by publishing the generated DNS TXT challenge at `_dexxscan-challenge.<domain>`.
-- Queue, monitor, and persist real passive assessments.
+- Verify target ownership by publishing the generated DNS TXT challenge at `_dexxscan-challenge.<domain>` or an HTTPS token file at `/.well-known/dexxscan-challenge.txt`.
+- Queue, monitor, and persist real assessments.
 - Check HTTPS response security headers, TLS certificate validity, cookie flags, CAA, SPF, and DMARC records.
+- Check TCP reachability on five fixed common ports and passively crawl up to 10 same-origin HTTPS pages.
+- Create local accounts, assign admin/member/viewer roles, and isolate data, settings, and reports by workspace.
+- Optionally use Nmap TCP-connect checks and the OWASP ZAP passive spider when each local tool is configured.
 - Triage findings, update settings, and generate reports from completed assessments.
 
-Assessments require a verified target, resolve only public IPv4 addresses, pin HTTPS requests to validated addresses, reject redirects, and apply request timeouts. The scan engine sends one HTTPS GET for header and cookie checks, performs a TLS handshake, and reads DNS records. It does not crawl, exploit, inject payloads, or scan ports.
+Assessments require a verified target, resolve only public IPv4 addresses, pin HTTPS requests to validated addresses, reject redirects for built-in HTTP requests, and apply request timeouts. The HTTP checks use GET requests, TLS checks perform a handshake, DNS checks read records, and the network module makes TCP connection attempts to its fixed port list. The built-in crawler does not follow redirect responses. ZAP is restricted to the configured HTTPS hostname through its context.
 
-Network exposure (Nmap), web vulnerability probing (OWASP ZAP), HTTP-file ownership verification, user accounts, and multi-workspace support are not implemented. Those modules are disabled in the interface. The local API has no user authentication; keep it on a trusted machine and do not expose its port to a network.
+On first backend startup, create the administrator account and workspace. Additional accounts are created by workspace admins; passwords are stored as scrypt hashes and sessions expire after 8 hours. Each workspace has its own targets, scans, findings, reports, and settings. The API still binds to loopback only; keep the machine and SQLite file protected.
+
+The network module checks only TCP ports 22, 80, 443, 8080, and 8443 using Nmap `-sT` when configured or built-in TCP connects otherwise. Nmap receives the backend-validated public IPv4 address and uses no service/version scripts. ZAP must use a loopback API URL; its spider is constrained to the target hostname, max depth 3, one child per page, and form processing is disabled. ZAP active scanning is never run. Without ZAP, the built-in module makes at most 10 same-origin HTTPS GET requests. Neither web module injects payloads, submits forms, or exploits findings.
 
 When the backend is offline, the dashboard can display its clearly marked local sample data, but it cannot verify targets, run scans, or generate reports that claim to contain real results.
 

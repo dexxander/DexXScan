@@ -15,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { CURRENT_USER } from '../../data/mockData';
+import { AuthSession } from '../../types';
 
 export type PageId =
   | 'dashboard'
@@ -33,6 +34,8 @@ interface SidebarProps {
   isCollapsed: boolean;
   onToggleCollapse: () => void;
   isBackendConnected: boolean;
+  session?: AuthSession | null;
+  activeWorkspaceId?: string;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -41,7 +44,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isCollapsed,
   onToggleCollapse,
   isBackendConnected,
+  session,
+  activeWorkspaceId,
 }) => {
+  const currentUser = session?.user || CURRENT_USER;
+  const currentWorkspace = session?.workspaces.find((item) => item.id === activeWorkspaceId);
   const navSections = [
     {
       title: 'OVERVIEW',
@@ -199,19 +206,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="p-3 border-t border-border bg-sidebar">
         <div className="flex items-center gap-3 p-1.5 rounded-lg bg-card/40 border border-border/60">
           <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-accent-primary/20 to-accent-secondary/20 border border-accent-primary/40 flex items-center justify-center font-mono font-bold text-xs text-accent-primary shrink-0">
-            AR
+                {currentUser.name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}
           </div>
 
           {!isCollapsed && (
             <div className="flex-1 min-w-0">
               <p className="text-xs font-semibold text-text-main truncate">
-                {CURRENT_USER.name}
+                {currentUser.name}
               </p>
               <p className="text-[10px] text-text-muted truncate">
-                Administrator
+                {currentWorkspace?.role || currentUser.role}
               </p>
               <div className="flex items-center justify-between mt-1 text-[10px] text-text-muted font-mono">
-                <span>Personal Workspace</span>
+                <span className="truncate">{currentWorkspace?.name || 'Sample Workspace'}</span>
                 <span>v0.1.0</span>
               </div>
             </div>
