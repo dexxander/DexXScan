@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+!.env.example
+node_modules
+dist
+dist-ssr
+DexXScan-clean
+server/data.json
+server/data.sqlite*

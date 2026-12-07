@@ -20,7 +20,6 @@ import { Scan, Finding, FindingCategory } from '../../types';
 import { Button } from '../common/Button';
 import { StatusBadge, SeverityBadge, FindingStatusBadge } from '../common/Badge';
 import { ScoreGauge } from '../common/ScoreGauge';
-import { DemoNotice } from '../common/DemoNotice';
 import { PageId } from '../layout/Sidebar';
 import { useToast } from '../common/ToastContext';
 
@@ -79,7 +78,6 @@ export const ScanDetails: React.FC<ScanDetailsProps> = ({
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
       {/* Banner */}
-      <DemoNotice variant="card" onOpenSettings={() => onNavigate('settings')} />
       {scan.warnings && scan.warnings.length > 0 && <div className="p-3 rounded-lg border border-amber-800/60 bg-amber-950/20 text-xs text-amber-200 space-y-1">{scan.warnings.map((warning) => <p key={warning}>{warning}</p>)}</div>}
 
       {/* Top Navigation Back Bar */}
@@ -122,7 +120,6 @@ export const ScanDetails: React.FC<ScanDetailsProps> = ({
                 {scan.id}
               </span>
               <StatusBadge status={scan.status} />
-              <DemoNotice variant="inline" />
             </div>
             <h2 className="text-xl font-extrabold text-text-main mt-2 font-mono flex items-center gap-2">
               <TargetIcon className="w-5 h-5 text-accent-secondary shrink-0" />

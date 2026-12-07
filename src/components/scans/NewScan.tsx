@@ -20,7 +20,6 @@ import {
 import { Target, ScanProfile, ScanModule, Scan } from '../../types';
 import { Button } from '../common/Button';
 import { VerificationBadge, RiskBadge } from '../common/Badge';
-import { DemoNotice } from '../common/DemoNotice';
 import { useToast } from '../common/ToastContext';
 import { PageId } from '../layout/Sidebar';
 
@@ -193,15 +192,6 @@ export const NewScan: React.FC<NewScanProps> = ({
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
-      {/* Banner */}
-      {isBackendConnected ? (
-        <div className="p-4 rounded-xl border border-emerald-800/40 bg-emerald-950/20 text-xs text-emerald-200">
-          Local assessment engine connected. Scans run from the backend after DNS ownership verification.
-        </div>
-      ) : (
-        <DemoNotice variant="card" onOpenSettings={() => onNavigate('settings')} />
-      )}
-
       {/* Header */}
       <div>
         <h2 className="text-xl font-bold tracking-tight text-text-main flex items-center gap-2">

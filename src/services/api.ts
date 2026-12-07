@@ -8,34 +8,39 @@ import {
   ScanProfile,
   ScanModule,
   FindingStatus,
-  VerificationStatus,
   AuthSession,
   Workspace,
   WorkspaceMember,
 } from '../types';
-import {
-  INITIAL_TARGETS,
-  INITIAL_SCANS,
-  INITIAL_FINDINGS,
-  INITIAL_REPORTS,
-  INITIAL_SETTINGS,
-} from '../data/mockData';
+import { DEFAULT_SETTINGS } from '../data/defaultSettings';
 
 const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '');
-export const API_BASE_URL = configuredApiBaseUrl || 'http://127.0.0.1:8000';
+export const API_BASE_URL = configuredApiBaseUrl || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '');
 
 async function backendRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  if (!API_BASE_URL) throw new Error('VITE_API_BASE_URL is missing from this frontend build. Configure it to the deployed DexXScan API URL and redeploy.');
   const token = sessionStorage.getItem('dexxscan_session_token');
   const workspaceId = sessionStorage.getItem('dexxscan_active_workspace');
-  const response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(workspaceId ? { 'X-Workspace-Id': workspaceId } : {}),
-      ...init?.headers,
-    },
-  });
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 20_000);
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
+      ...init,
+      signal: init?.signal || controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(workspaceId ? { 'X-Workspace-Id': workspaceId } : {}),
+        ...init?.headers,
+      },
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw new Error(`The DexXScan API request timed out at ${API_BASE_URL}.`);
+    throw new Error(`Could not reach the DexXScan API at ${API_BASE_URL}. Check the API URL and backend status.`);
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
   if (!response.ok) {
     let message = `Backend responded with HTTP status ${response.status}`;
     try { message = (await response.json()).detail || message; } catch { /* keep status message */ }
@@ -43,41 +48,6 @@ async function backendRequest<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
-}
-
-async function isBackendOnline(): Promise<boolean> {
-  return (await checkBackendConnection()).connected;
-}
-
-// Local storage keys for state persistence
-const STORAGE_KEYS = {
-  TARGETS: 'dexxscan_targets',
-  SCANS: 'dexxscan_scans',
-  FINDINGS: 'dexxscan_findings',
-  REPORTS: 'dexxscan_reports',
-  SETTINGS: 'dexxscan_settings',
-};
-
-// Helper to initialize local storage data
-function getStoredData<T>(key: string, defaultValue: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) {
-      localStorage.setItem(key, JSON.stringify(defaultValue));
-      return defaultValue;
-    }
-    return JSON.parse(raw);
-  } catch {
-    return defaultValue;
-  }
-}
-
-function setStoredData<T>(key: string, data: T): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(data));
-  } catch (err) {
-    console.error('Failed to write to localStorage:', err);
-  }
 }
 
 export interface BackendHealthResponse {
@@ -88,6 +58,9 @@ export interface BackendHealthResponse {
   zapStatus?: string;
   nmapStatus?: string;
   sslyzeStatus?: string;
+  authenticationRequired?: boolean;
+  defaultWorkspaceId?: string;
+  defaultWorkspaceName?: string;
   message: string;
 }
 
@@ -96,17 +69,18 @@ export interface IntegrationHealth {
   zap: { status: string; version: string };
 }
 
-// Check local assessment backend connection
+// Check the configured assessment API connection.
 export async function checkBackendConnection(): Promise<BackendHealthResponse> {
+  if (!API_BASE_URL) return { connected: false, url: '', message: 'VITE_API_BASE_URL is missing from this frontend build. Configure it to the deployed DexXScan API URL and redeploy.' };
   const startTime = performance.now();
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2000);
+    const timeoutId = window.setTimeout(() => controller.abort(), 8000);
     let res: Response;
     try {
       res = await fetch(`${API_BASE_URL}/api/v1/health`, { method: 'GET', signal: controller.signal });
     } finally {
-      clearTimeout(timeoutId);
+      window.clearTimeout(timeoutId);
     }
 
     const elapsed = Math.round(performance.now() - startTime);
@@ -121,7 +95,10 @@ export async function checkBackendConnection(): Promise<BackendHealthResponse> {
         zapStatus: data.zapStatus,
         nmapStatus: data.nmapStatus,
         sslyzeStatus: data.sslyzeStatus,
-        message: 'Connected to the DexXScan local assessment backend',
+        authenticationRequired: data.authenticationRequired !== false,
+        defaultWorkspaceId: data.defaultWorkspaceId,
+        defaultWorkspaceName: data.defaultWorkspaceName,
+        message: 'Connected to the DexXScan assessment API',
       };
     } else {
       return {
@@ -135,7 +112,7 @@ export async function checkBackendConnection(): Promise<BackendHealthResponse> {
     return {
       connected: false,
       url: API_BASE_URL,
-        message: `Assessment backend unavailable at ${API_BASE_URL} (${errorMsg}). Sample data mode is active.`,
+      message: `Assessment API unavailable at ${API_BASE_URL} (${errorMsg}).`,
     };
   }
 }
@@ -219,10 +196,7 @@ export const integrationService = {
 
 // ---------------- TARGETS SERVICE ----------------
 export const targetService = {
-  async getTargets(): Promise<Target[]> {
-    if (await isBackendOnline()) return backendRequest<Target[]>('/targets');
-    return getStoredData(STORAGE_KEYS.TARGETS, INITIAL_TARGETS);
-  },
+  async getTargets(): Promise<Target[]> { return backendRequest<Target[]>('/targets'); },
 
   async getTargetById(id: string): Promise<Target | undefined> {
     const targets = await this.getTargets();
@@ -235,71 +209,19 @@ export const targetService = {
     isAuthorized: boolean;
     verificationMethod?: 'dns_txt' | 'http_file';
   }): Promise<Target> {
-    if (await isBackendOnline()) return backendRequest<Target>('/targets', { method: 'POST', body: JSON.stringify(data) });
-    const targets = await this.getTargets();
-    
-    // Clean domain
-    const cleanDomain = data.domain.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-    const cleanUrl = `https://${cleanDomain}`;
-    const token = 'dexxscan-verify=' + crypto.randomUUID().replaceAll('-', '');
-
-    const newTarget: Target = {
-      id: `tgt-${Date.now().toString(36)}`,
-      domain: cleanDomain,
-      url: cleanUrl,
-      description: data.description || 'Target registered for security audit',
-      verificationStatus: 'pending',
-      verificationMethod: data.verificationMethod || 'dns_txt',
-      verificationToken: token,
-      verificationRecordName: `_dexxscan-challenge.${cleanDomain}`,
-      lastScanDate: null,
-      totalScans: 0,
-      riskLevel: 'unassessed',
-      createdAt: new Date().toISOString().split('T')[0],
-      tags: ['Custom-Target'],
-      isAuthorized: data.isAuthorized,
-    };
-
-    const updated = [newTarget, ...targets];
-    setStoredData(STORAGE_KEYS.TARGETS, updated);
-    return newTarget;
+    return backendRequest<Target>('/targets', { method: 'POST', body: JSON.stringify(data) });
   },
 
-  async verifyTarget(id: string): Promise<Target> {
-    if (await isBackendOnline()) return backendRequest<Target>(`/targets/${encodeURIComponent(id)}/verify`, { method: 'POST' });
-    throw new Error('Ownership verification requires the connected backend; demo mode cannot verify a target.');
-  },
+  async verifyTarget(id: string): Promise<Target> { return backendRequest<Target>(`/targets/${encodeURIComponent(id)}/verify`, { method: 'POST' }); },
 
-  async deleteTarget(id: string): Promise<void> {
-    if (await isBackendOnline()) return backendRequest<void>(`/targets/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    const targets = await this.getTargets();
-    const filtered = targets.filter((t) => t.id !== id);
-    setStoredData(STORAGE_KEYS.TARGETS, filtered);
-  },
+  async deleteTarget(id: string): Promise<void> { return backendRequest<void>(`/targets/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
 
-  async updateTarget(id: string, updates: Partial<Target>): Promise<Target> {
-    if (await isBackendOnline()) return backendRequest<Target>(`/targets/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) });
-    const targets = await this.getTargets();
-    const idx = targets.findIndex((t) => t.id === id);
-    if (idx === -1) throw new Error('Target not found');
-    targets[idx] = { ...targets[idx], ...updates };
-    setStoredData(STORAGE_KEYS.TARGETS, targets);
-    return targets[idx];
-  },
+  async updateTarget(id: string, updates: Partial<Target>): Promise<Target> { return backendRequest<Target>(`/targets/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }); },
 };
 
 // ---------------- SCANS SERVICE ----------------
 export const scanService = {
-  async getScans(): Promise<Scan[]> {
-    if (await isBackendOnline()) return backendRequest<Scan[]>('/scans');
-    return getStoredData(STORAGE_KEYS.SCANS, INITIAL_SCANS);
-  },
-
-  async getScanDetails(id: string): Promise<Scan | undefined> {
-    if (await isBackendOnline()) return backendRequest<Scan>(`/scans/${encodeURIComponent(id)}`).catch(() => undefined);
-    const scans = await this.getScans();
-    return scans.find((s) => s.id === id);
-  },
+  async getScans(): Promise<Scan[]> { return backendRequest<Scan[]>('/scans'); },
 
   async createScan(params: {
     targetId: string;
@@ -307,33 +229,13 @@ export const scanService = {
     modules: ScanModule[];
     notes?: string;
   }): Promise<Scan> {
-    if (await isBackendOnline()) return backendRequest<Scan>('/scans', { method: 'POST', body: JSON.stringify(params) });
-    throw new Error('The assessment backend is offline. Start the backend to run a real security assessment.');
-  },
-
-  async updateScan(id: string, updates: Partial<Scan>): Promise<Scan> {
-    const scans = await this.getScans();
-    const idx = scans.findIndex((s) => s.id === id);
-    if (idx === -1) throw new Error('Scan not found');
-    scans[idx] = { ...scans[idx], ...updates };
-    setStoredData(STORAGE_KEYS.SCANS, scans);
-    return scans[idx];
-  },
-
-  async stopScan(id: string): Promise<Scan> {
-    return this.updateScan(id, {
-      status: 'cancelled',
-      completedAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
-    });
+    return backendRequest<Scan>('/scans', { method: 'POST', body: JSON.stringify(params) });
   },
 };
 
 // ---------------- FINDINGS SERVICE ----------------
 export const findingService = {
-  async getFindings(): Promise<Finding[]> {
-    if (await isBackendOnline()) return backendRequest<Finding[]>('/findings');
-    return getStoredData(STORAGE_KEYS.FINDINGS, INITIAL_FINDINGS);
-  },
+  async getFindings(): Promise<Finding[]> { return backendRequest<Finding[]>('/findings'); },
 
   async getFindingDetails(id: string): Promise<Finding | undefined> {
     const findings = await this.getFindings();
@@ -341,60 +243,33 @@ export const findingService = {
   },
 
   async updateFindingStatus(id: string, status: FindingStatus): Promise<Finding> {
-    if (await isBackendOnline()) return backendRequest<Finding>(`/findings/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ status }) });
-    const findings = await this.getFindings();
-    const idx = findings.findIndex((f) => f.id === id);
-    if (idx === -1) throw new Error('Finding not found');
-    findings[idx] = { ...findings[idx], status };
-    setStoredData(STORAGE_KEYS.FINDINGS, findings);
-    return findings[idx];
-  },
-
-  async addFinding(finding: Finding): Promise<void> {
-    const findings = await this.getFindings();
-    setStoredData(STORAGE_KEYS.FINDINGS, [finding, ...findings]);
+    return backendRequest<Finding>(`/findings/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ status }) });
   },
 };
 
 // ---------------- REPORTS SERVICE ----------------
 export const reportService = {
-  async getReports(): Promise<SecurityReport[]> {
-    if (await isBackendOnline()) return backendRequest<SecurityReport[]>('/reports');
-    return getStoredData(STORAGE_KEYS.REPORTS, INITIAL_REPORTS);
-  },
-
-  async getReportDetails(id: string): Promise<SecurityReport | undefined> {
-    if (await isBackendOnline()) return backendRequest<SecurityReport>(`/reports/${encodeURIComponent(id)}`).catch(() => undefined);
-    const reports = await this.getReports();
-    return reports.find((r) => r.id === id);
-  },
+  async getReports(): Promise<SecurityReport[]> { return backendRequest<SecurityReport[]>('/reports'); },
 
   async generateReport(scanId: string): Promise<SecurityReport> {
-    if (await isBackendOnline()) return backendRequest<SecurityReport>('/reports', { method: 'POST', body: JSON.stringify({ scanId }) });
-    throw new Error('The assessment backend is offline. Generated reports require real scan results.');
+    return backendRequest<SecurityReport>('/reports', { method: 'POST', body: JSON.stringify({ scanId }) });
   },
 
-  async deleteReport(id: string): Promise<void> {
-    if (await isBackendOnline()) return backendRequest<void>(`/reports/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    const reports = await this.getReports();
-    const filtered = reports.filter((r) => r.id !== id);
-    setStoredData(STORAGE_KEYS.REPORTS, filtered);
-  },
+  async deleteReport(id: string): Promise<void> { return backendRequest<void>(`/reports/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
 };
 
 // ---------------- SETTINGS SERVICE ----------------
 export const settingsService = {
   async getSettings(): Promise<SystemSettings> {
-    if (await isBackendOnline()) {
-      const settings = await backendRequest<SystemSettings | null>('/settings');
-      if (settings) return settings;
-    }
-    return getStoredData(STORAGE_KEYS.SETTINGS, INITIAL_SETTINGS);
+    const saved = await backendRequest<Partial<SystemSettings> | null>('/settings');
+    if (!saved) return DEFAULT_SETTINGS;
+    return {
+      general: { ...DEFAULT_SETTINGS.general, ...saved.general },
+      scanning: { ...DEFAULT_SETTINGS.scanning, ...saved.scanning },
+      integrations: { ...DEFAULT_SETTINGS.integrations, ...saved.integrations },
+      security: { ...DEFAULT_SETTINGS.security, ...saved.security },
+    };
   },
 
-  async updateSettings(settings: SystemSettings): Promise<SystemSettings> {
-    if (await isBackendOnline()) return backendRequest<SystemSettings>('/settings', { method: 'PUT', body: JSON.stringify(settings) });
-    setStoredData(STORAGE_KEYS.SETTINGS, settings);
-    return settings;
-  },
+  async updateSettings(settings: SystemSettings): Promise<SystemSettings> { return backendRequest<SystemSettings>('/settings', { method: 'PUT', body: JSON.stringify(settings) }); },
 };

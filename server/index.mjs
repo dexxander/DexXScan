@@ -16,7 +16,14 @@ const databaseFile = path.resolve(process.env.DEXXSCAN_DB_FILE || path.join(root
 const legacyDataFile = path.resolve(process.env.DEXXSCAN_DATA_FILE || path.join(root, 'data.json'));
 const host = process.env.DEXXSCAN_HOST || '127.0.0.1';
 const port = Number(process.env.DEXXSCAN_PORT || 8000);
-if (!['127.0.0.1', '::1', 'localhost'].includes(host)) throw new Error('The self-hosted backend must bind to loopback; remote exposure is not supported.');
+const authDisabled = process.env.DEXXSCAN_AUTH_DISABLED === 'true';
+const allowRemote = process.env.DEXXSCAN_ALLOW_REMOTE === 'true';
+const loopbackHost = ['127.0.0.1', '::1', 'localhost'].includes(host);
+if (!loopbackHost && !(allowRemote && ['0.0.0.0', '::'].includes(host))) throw new Error('Remote binding requires DEXXSCAN_ALLOW_REMOTE=true and a wildcard host.');
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('DEXXSCAN_PORT must be an integer between 1 and 65535.');
+const configuredOrigins = new Set((process.env.DEXXSCAN_ALLOWED_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean));
+const testWorkspaceId = 'ws-default';
+const testUserId = 'usr-unauthenticated-test-mode';
 const version = '1.0.0';
 const modules = {
   http_headers: ['HTTP Security Headers', 'CSP, HSTS, X-Frame-Options, Permissions-Policy'],
@@ -150,6 +157,22 @@ async function initializeDatabase() {
     store.workspaces.push({ id: 'ws-default', name: 'Default Workspace', createdAt: new Date().toISOString(), ownerId: null });
     await persist();
   }
+  if (authDisabled) {
+    let changed = false;
+    if (!store.workspaces.some((item) => item.id === testWorkspaceId)) {
+      store.workspaces.push({ id: testWorkspaceId, name: 'Test Workspace', createdAt: new Date().toISOString(), ownerId: testUserId });
+      changed = true;
+    }
+    if (!store.users.some((item) => item.id === testUserId)) {
+      store.users.push({ id: testUserId, name: 'Test Mode', email: 'test-mode@localhost', role: 'admin', active: true });
+      changed = true;
+    }
+    if (!store.memberships.some((item) => item.userId === testUserId && item.workspaceId === testWorkspaceId)) {
+      store.memberships.push({ id: 'mbr-unauthenticated-test-mode', userId: testUserId, workspaceId: testWorkspaceId, role: 'admin' });
+      changed = true;
+    }
+    if (changed) await persist();
+  }
 }
 
 function send(res, status, body) {
@@ -198,6 +221,10 @@ function createSession(user) {
   return token;
 }
 function requestSession(req) {
+  if (authDisabled) {
+    const user = store.users.find((item) => item.id === testUserId);
+    return user ? { user, session: null, memberships: userWorkspaces(testUserId) } : null;
+  }
   const match = /^Bearer ([A-Za-z0-9_-]{40,})$/.exec(req.headers.authorization || '');
   if (!match) return null;
   const tokenHash = hashText(match[1]);
@@ -679,10 +706,20 @@ async function handle(req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, {});
   const url = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
   const parts = url.pathname.split('/').filter(Boolean);
-  if (url.pathname === '/api/v1/health' && req.method === 'GET') return send(res, 200, { version, zapStatus: 'unconfigured', nmapStatus: 'unconfigured', sslyzeStatus: 'native-tls' });
+  if (url.pathname === '/api/v1/health' && req.method === 'GET') return send(res, 200, {
+    version,
+    zapStatus: 'unconfigured',
+    nmapStatus: 'unconfigured',
+    sslyzeStatus: 'native-tls',
+    authenticationRequired: !authDisabled,
+    defaultWorkspaceId: authDisabled ? testWorkspaceId : undefined,
+    defaultWorkspaceName: authDisabled ? store.workspaces.find((item) => item.id === testWorkspaceId)?.name : undefined,
+  });
   if (parts[0] !== 'api' || parts[1] !== 'v1') return fail(res, 404, 'Not found');
   const entity = parts[2], id = parts[3];
   try {
+    if (authDisabled && entity === 'auth') return fail(res, 404, 'Authentication is disabled for this test instance.');
+    if (authDisabled && entity === 'workspaces') return fail(res, 403, 'Workspace and account management is unavailable while authentication is disabled.');
     if (entity === 'auth' && id === 'bootstrap-status' && req.method === 'GET')
       return send(res, 200, { needsBootstrap: store.users.length === 0 });
     if (entity === 'auth' && id === 'bootstrap' && req.method === 'POST') {
@@ -919,6 +956,8 @@ async function handle(req, res) {
         return fail(res, 400, 'Nmap path must point to an executable named nmap or nmap.exe.');
       settings.integrations.owaspZapEndpoint = validatedZapEndpoint(settings.integrations.owaspZapEndpoint) || '';
       settings.integrations.owaspZapApiKey = String(settings.integrations.owaspZapApiKey || '').slice(0, 500);
+      const workspaceName = String(settings.general?.workspaceName || '').trim().slice(0, 100);
+      if (workspaceName) activeWorkspace.workspace.name = workspaceName;
       store.settings[activeWorkspace.id] = settings;
       await persist();
       return send(res, 200, settings);
@@ -938,9 +977,12 @@ async function main() {
       const parsedOrigin = new URL(origin || '');
       localFrontendOrigin = parsedOrigin.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsedOrigin.hostname) && Number(parsedOrigin.port) > 0 && Number(parsedOrigin.port) <= 65535;
     } catch { /* Requests without a valid Origin do not need browser CORS headers. */ }
-    if (localFrontendOrigin) {
+    const configuredOrigin = Boolean(origin && configuredOrigins.has(origin));
+    if (origin && !localFrontendOrigin && !configuredOrigin) return fail(res, 403, 'This browser origin is not allowed by DEXXSCAN_ALLOWED_ORIGINS.');
+    if (localFrontendOrigin || configuredOrigin) {
       res.setHeader('access-control-allow-origin', origin);
       res.setHeader('vary', 'Origin');
+      if (req.method === 'OPTIONS') res.setHeader('access-control-max-age', '600');
     }
     void handle(req, res);
   });

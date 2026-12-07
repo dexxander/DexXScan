@@ -1,0 +1,18 @@
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${DEXXSCAN_PORT:-8000}:8000"
+    environment:
+      DEXXSCAN_HOST: 0.0.0.0
+      DEXXSCAN_PORT: 8000
+      DEXXSCAN_DB_FILE: /data/dexxscan.sqlite
+      DEXXSCAN_ALLOW_REMOTE: "true"
+      DEXXSCAN_AUTH_DISABLED: "${DEXXSCAN_AUTH_DISABLED:-true}"
+      DEXXSCAN_ALLOWED_ORIGINS: "${DEXXSCAN_ALLOWED_ORIGINS:?Set this to the exact deployed frontend origin}"
+    volumes:
+      - dexxscan_data:/data
+
+volumes:
+  dexxscan_data:

@@ -22,7 +22,6 @@ import { Modal } from '../common/Modal';
 import { VerificationBadge, RiskBadge } from '../common/Badge';
 import { useToast } from '../common/ToastContext';
 import { PageId } from '../layout/Sidebar';
-import { DemoNotice } from '../common/DemoNotice';
 
 interface TargetListProps {
   targets: Target[];
@@ -132,7 +131,6 @@ export const TargetList: React.FC<TargetListProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Banner Notice */}
-      <DemoNotice variant="card" onOpenSettings={() => onNavigate('settings')} />
 
       {/* Header & Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

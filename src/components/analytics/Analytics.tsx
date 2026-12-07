@@ -13,7 +13,6 @@ import {
   Cell,
 } from 'recharts';
 import { Target, Scan, Finding } from '../../types';
-import { DemoNotice } from '../common/DemoNotice';
 import { PageId } from '../layout/Sidebar';
 
 interface AnalyticsProps {
@@ -94,7 +93,6 @@ export const Analytics: React.FC<AnalyticsProps> = ({
   return (
     <div className="space-y-6">
       {/* Banner */}
-      <DemoNotice variant="card" onOpenSettings={() => onNavigate('settings')} />
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

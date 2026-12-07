@@ -4,18 +4,11 @@ import {
   Search,
   Plus,
   ChevronRight,
-  Shield,
-  Activity,
-  Server,
-  User as UserIcon,
-  CheckCircle2,
   ExternalLink,
-  ShieldAlert,
 } from 'lucide-react';
 import { PageId } from './Sidebar';
 import { Button } from '../common/Button';
-import { CURRENT_USER } from '../../data/mockData';
-import { AuthSession, Workspace } from '../../types';
+import { AuthSession, Finding, Scan, Target, Workspace } from '../../types';
 import { workspaceService } from '../../services/api';
 
 interface HeaderProps {
@@ -25,6 +18,10 @@ interface HeaderProps {
   isBackendConnected: boolean;
   onRefreshBackend: () => void;
   session: AuthSession | null;
+  findings: Finding[];
+  scans: Scan[];
+  targets: Target[];
+  testWorkspaceName: string;
   activeWorkspaceId: string;
   onSelectWorkspace: (id: string) => void;
   onWorkspaceCreated: (workspace: Workspace) => void;
@@ -38,6 +35,10 @@ export const Header: React.FC<HeaderProps> = ({
   isBackendConnected,
   onRefreshBackend,
   session,
+  findings,
+  scans,
+  targets,
+  testWorkspaceName,
   activeWorkspaceId,
   onSelectWorkspace,
   onWorkspaceCreated,
@@ -49,7 +50,41 @@ export const Header: React.FC<HeaderProps> = ({
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [workspaceError, setWorkspaceError] = useState('');
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
-  const displayUser = session?.user || CURRENT_USER;
+  const [now] = useState(() => Date.now());
+  const displayUser = session?.user || { id: 'test-mode', name: 'Test Mode', email: 'Authentication disabled', role: 'admin' as const };
+  const notifications = [
+    ...findings.map((finding) => ({
+      id: `finding-${finding.id}`,
+      title: `${finding.severity === 'critical' ? 'Critical' : finding.severity === 'high' ? 'High' : 'New'} finding · ${finding.targetDomain}`,
+      detail: `${finding.name} · ${finding.status.replace('_', ' ')}`,
+      timestamp: finding.firstDetected,
+      page: 'vulnerabilities' as PageId,
+      entityId: finding.id,
+    })),
+    ...scans.filter((scan) => ['completed', 'failed'].includes(scan.status)).map((scan) => ({
+      id: `scan-${scan.id}`,
+      title: scan.status === 'completed' ? `Assessment completed · ${scan.targetDomain}` : `Assessment failed · ${scan.targetDomain}`,
+      detail: `${scan.findingsCount.total} finding${scan.findingsCount.total === 1 ? '' : 's'} · ${scan.id}`,
+      timestamp: scan.completedAt || scan.startedAt,
+      page: 'scan-details' as PageId,
+      entityId: scan.id,
+    })),
+    ...targets.filter((target) => target.verificationStatus === 'pending').map((target) => ({
+      id: `target-${target.id}`,
+      title: `Target verification pending · ${target.domain}`,
+      detail: `Publish the ${target.verificationMethod === 'http_file' ? 'HTTPS token file' : 'DNS TXT challenge'} to enable assessments.`,
+      timestamp: target.createdAt,
+      page: 'targets' as PageId,
+      entityId: target.id,
+    })),
+  ].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)).slice(0, 6);
+  const timeAgo = (timestamp: string) => {
+    const elapsedMinutes = Math.max(0, Math.floor((now - Date.parse(timestamp)) / 60_000));
+    if (!Number.isFinite(elapsedMinutes) || elapsedMinutes < 1) return 'just now';
+    if (elapsedMinutes < 60) return `${elapsedMinutes}m ago`;
+    if (elapsedMinutes < 1440) return `${Math.floor(elapsedMinutes / 60)}h ago`;
+    return `${Math.floor(elapsedMinutes / 1440)}d ago`;
+  };
 
   const pageTitles: Record<PageId, { title: string; subtitle: string; category: string }> = {
     dashboard: {
@@ -105,30 +140,6 @@ export const Header: React.FC<HeaderProps> = ({
     subtitle: 'DexXScan Security Platform',
   };
 
-  const notifications = [
-    {
-      id: 'notif-1',
-      title: 'Critical Vulnerability Flagged',
-      detail: 'SQL Injection detected in api.payments-gateway.internal',
-      time: '15m ago',
-      type: 'critical',
-    },
-    {
-      id: 'notif-2',
-      title: 'Assessment Completed',
-      detail: 'Scan SCN-2026-0492 finished with 4 findings',
-      time: '1h ago',
-      type: 'info',
-    },
-    {
-      id: 'notif-3',
-      title: 'Target Verification Pending',
-      detail: 'staging-auth.securecorp-demo.com requires DNS TXT verification',
-      time: '3h ago',
-      type: 'warning',
-    },
-  ];
-
   return (
     <header className="h-16 bg-sidebar/80 backdrop-blur-md border-b border-border px-6 flex items-center justify-between z-20 sticky top-0">
       {/* Left Title and Breadcrumbs */}
@@ -164,7 +175,7 @@ export const Header: React.FC<HeaderProps> = ({
               isBackendConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
             }`}
           />
-          <span>Backend: {isBackendConnected ? 'Online (8000)' : 'Offline (Sample Data)'}</span>
+          <span>API: {isBackendConnected ? 'Connected' : 'Offline'}</span>
         </button>
 
         {/* Global Search trigger */}
@@ -202,37 +213,22 @@ export const Header: React.FC<HeaderProps> = ({
             aria-label="Notifications"
           >
             <Bell className="w-4 h-4" />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-500 ring-2 ring-card" />
+            {notifications.length > 0 && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-500 ring-2 ring-card" />}
           </button>
 
           {showNotifications && (
             <div className="absolute right-0 mt-2 w-80 bg-card border border-border rounded-xl shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95">
               <div className="flex items-center justify-between pb-2 border-b border-border">
                 <span className="text-xs font-semibold text-text-main uppercase font-mono">
-                  Security Alerts (3)
-                </span>
-                <span className="text-[10px] text-accent-primary cursor-pointer hover:underline">
-                  Mark all read
+                  Recent activity ({notifications.length})
                 </span>
               </div>
-              <div className="py-2 space-y-2">
-                {notifications.map((n) => (
-                  <div
-                    key={n.id}
-                    className="p-2.5 rounded-lg bg-elevated/50 hover:bg-elevated border border-transparent hover:border-border transition-all cursor-pointer"
-                    onClick={() => {
-                      setShowNotifications(false);
-                      onNavigate('vulnerabilities');
-                    }}
-                  >
-                    <div className="flex items-center justify-between text-xs font-medium text-text-main">
-                      <span className="truncate">{n.title}</span>
-                      <span className="text-[10px] text-text-muted font-mono">{n.time}</span>
-                    </div>
-                    <p className="text-[11px] text-text-secondary mt-1 truncate">{n.detail}</p>
-                  </div>
-                ))}
-              </div>
+              {notifications.length ? <div className="py-2 space-y-2">
+                {notifications.map((notification) => <button key={notification.id} className="w-full p-2.5 text-left rounded-lg bg-elevated/50 hover:bg-elevated transition-colors" onClick={() => { setShowNotifications(false); onNavigate(notification.page, notification.entityId); }}>
+                  <span className="flex items-center justify-between gap-2 text-xs font-medium text-text-main"><span className="truncate">{notification.title}</span><span className="shrink-0 text-[10px] text-text-muted font-mono">{timeAgo(notification.timestamp)}</span></span>
+                  <span className="mt-1 block truncate text-[11px] text-text-secondary">{notification.detail}</span>
+                </button>)}
+              </div> : <p className="py-4 text-center text-xs text-text-muted">No recent activity.</p>}
             </div>
           )}
         </div>
@@ -247,7 +243,7 @@ export const Header: React.FC<HeaderProps> = ({
             className="flex items-center gap-2 p-1.5 rounded-lg bg-card border border-border hover:border-slate-600 transition-colors"
           >
             <div className="w-7 h-7 rounded-full bg-accent-primary/20 border border-accent-primary/40 text-accent-primary flex items-center justify-center text-xs font-bold font-mono">
-              AR
+              {displayUser.name.split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}
             </div>
           </button>
 
@@ -256,6 +252,7 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="pb-3 border-b border-border">
                 <p className="text-sm font-semibold text-text-main">{displayUser.name}</p>
                 <p className="text-xs text-text-secondary truncate">{displayUser.email}</p>
+                {!session && <p className="mt-1 text-[11px] text-text-muted truncate">{testWorkspaceName}</p>}
                 <span className="inline-block mt-1 text-[10px] font-mono px-2 py-0.5 rounded bg-elevated border border-border text-accent-primary">
                   {session?.workspaces.find((workspace) => workspace.id === activeWorkspaceId)?.role || displayUser.role}
                 </span>
@@ -301,7 +298,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               </div>
               <div className="pt-2 border-t border-border">
-                {session ? <button onClick={onLogout} className="w-full text-left px-2 py-2 rounded text-xs text-text-secondary hover:text-red-300 hover:bg-red-950/30">Sign out</button> : <div className="text-[11px] text-amber-300 bg-amber-950/30 p-2 rounded border border-amber-900/40"><ShieldAlert className="w-3 h-3 inline mr-1" />Demonstration Mode Active</div>}
+                {session ? <button onClick={onLogout} className="w-full text-left px-2 py-2 rounded text-xs text-text-secondary hover:text-red-300 hover:bg-red-950/30">Sign out</button> : <div className="text-[11px] text-amber-300 bg-amber-950/30 p-2 rounded border border-amber-900/40">Testing mode · no sign-in</div>}
               </div>
             </div>
           )}

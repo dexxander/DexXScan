@@ -3,13 +3,8 @@ import {
   Target as TargetIcon,
   PlayCircle,
   AlertTriangle,
-  ShieldCheck,
   TrendingUp,
   ArrowRight,
-  ExternalLink,
-  ShieldAlert,
-  Clock,
-  CheckCircle,
   AlertOctagon,
   Eye,
 } from 'lucide-react';
@@ -23,13 +18,11 @@ import {
   PieChart,
   Pie,
   Cell,
-  Legend,
 } from 'recharts';
 import { Target, Scan, Finding } from '../../types';
 import { PageId } from '../layout/Sidebar';
 import { Button } from '../common/Button';
 import { SeverityBadge, StatusBadge, VerificationBadge, RiskBadge } from '../common/Badge';
-import { DemoNotice } from '../common/DemoNotice';
 
 interface DashboardProps {
   targets: Target[];
@@ -45,6 +38,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onNavigate,
 }) => {
   const [timeRange, setTimeRange] = useState<'7d' | '30d' | '90d'>('30d');
+  const [now] = useState(() => new Date());
 
   // Summary Metrics
   const totalTargets = targets.length;
@@ -69,31 +63,29 @@ export const Dashboard: React.FC<DashboardProps> = ({
     { name: 'Informational', value: severityCounts.informational, color: '#64748B' },
   ].filter((d) => d.value > 0);
 
-  // Activity chart time ranges data
-  const activityDataMap = {
-    '7d': [
-      { date: 'Oct 29', scans: 2, findingsDetected: 1 },
-      { date: 'Oct 30', scans: 1, findingsDetected: 0 },
-      { date: 'Oct 31', scans: 3, findingsDetected: 2 },
-      { date: 'Nov 01', scans: 2, findingsDetected: 1 },
-      { date: 'Nov 02', scans: 4, findingsDetected: 3 },
-      { date: 'Nov 03', scans: 3, findingsDetected: 2 },
-      { date: 'Nov 04', scans: 5, findingsDetected: 4 },
-    ],
-    '30d': [
-      { date: 'Wk 1', scans: 6, findingsDetected: 4 },
-      { date: 'Wk 2', scans: 9, findingsDetected: 7 },
-      { date: 'Wk 3', scans: 14, findingsDetected: 10 },
-      { date: 'Wk 4', scans: 18, findingsDetected: 12 },
-    ],
-    '90d': [
-      { date: 'Sep', scans: 24, findingsDetected: 18 },
-      { date: 'Oct', scans: 38, findingsDetected: 29 },
-      { date: 'Nov', scans: 22, findingsDetected: 16 },
-    ],
+  const rangeDays = timeRange === '7d' ? 7 : timeRange === '30d' ? 30 : 90;
+  const bucketCount = timeRange === '7d' ? 7 : timeRange === '30d' ? 4 : 3;
+  const rangeStart = new Date(now);
+  rangeStart.setHours(0, 0, 0, 0);
+  rangeStart.setDate(rangeStart.getDate() - rangeDays + 1);
+  const bucketDuration = rangeDays * 24 * 60 * 60 * 1000 / bucketCount;
+  const activityData = Array.from({ length: bucketCount }, (_, index) => {
+    const date = new Date(rangeStart.getTime() + index * bucketDuration);
+    return { date: date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), scans: 0, findingsDetected: 0 };
+  });
+  const addToBucket = (dateValue: string | null | undefined, metric: 'scans' | 'findingsDetected') => {
+    if (!dateValue) return;
+    const timestamp = Date.parse(dateValue);
+    if (!Number.isFinite(timestamp) || timestamp < rangeStart.getTime()) return;
+    const index = Math.min(bucketCount - 1, Math.floor((timestamp - rangeStart.getTime()) / bucketDuration));
+    activityData[index][metric]++;
   };
-
-  const activityData = activityDataMap[timeRange];
+  scans.forEach((scan) => addToBucket(scan.startedAt, 'scans'));
+  findings.forEach((finding) => addToBucket(finding.firstDetected, 'findingsDetected'));
+  const monthStart = new Date(now);
+  monthStart.setDate(1);
+  monthStart.setHours(0, 0, 0, 0);
+  const scansThisMonth = scans.filter((scan) => Date.parse(scan.startedAt) >= monthStart.getTime()).length;
 
   // Critical & High priority findings list
   const priorityFindings = findings
@@ -105,9 +97,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Demonstration Data Banner */}
-      <DemoNotice variant="card" onOpenSettings={() => onNavigate('settings')} />
-
       {/* Header section */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -147,7 +136,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               {totalTargets}
             </span>
             <span className="text-xs text-emerald-400 font-medium flex items-center gap-0.5">
-              <TrendingUp className="w-3 h-3" /> +2 this month
+              <TrendingUp className="w-3 h-3" /> {scansThisMonth} this month
             </span>
           </div>
           <p className="text-xs text-text-secondary mt-1">

@@ -6,23 +6,12 @@ import {
   Trash2,
   Printer,
   Shield,
-  Calendar,
-  Clock,
-  Target as TargetIcon,
-  CheckCircle2,
-  AlertTriangle,
-  Lock,
-  Layers,
-  ArrowRight,
   Plus,
 } from 'lucide-react';
 import { SecurityReport, Scan, Finding } from '../../types';
 import { Button } from '../common/Button';
 import { Modal } from '../common/Modal';
-import { ScoreGauge } from '../common/ScoreGauge';
-import { DemoNotice } from '../common/DemoNotice';
 import { useToast } from '../common/ToastContext';
-import { PageId } from '../layout/Sidebar';
 
 interface ReportListProps {
   reports: SecurityReport[];
@@ -30,7 +19,6 @@ interface ReportListProps {
   findings: Finding[];
   onGenerateReport: (scanId: string) => Promise<void>;
   onDeleteReport: (id: string) => Promise<void>;
-  onNavigate: (page: PageId, id?: string) => void;
 }
 
 export const ReportList: React.FC<ReportListProps> = ({
@@ -39,7 +27,6 @@ export const ReportList: React.FC<ReportListProps> = ({
   findings,
   onGenerateReport,
   onDeleteReport,
-  onNavigate,
 }) => {
   const { toast } = useToast();
   const [selectedReport, setSelectedReport] = useState<SecurityReport | null>(null);
@@ -48,7 +35,6 @@ export const ReportList: React.FC<ReportListProps> = ({
   const [isGenerating, setIsGenerating] = useState(false);
 
   // Relevant scan and findings for currently previewed report
-  const activeScan = scans.find((s) => s.id === selectedReport?.scanId);
   const activeFindings = findings.filter(
     (f) => f.scanId === selectedReport?.scanId || f.targetId === selectedReport?.targetId
   );
@@ -78,7 +64,6 @@ export const ReportList: React.FC<ReportListProps> = ({
   return (
     <div className="space-y-6">
       {/* Banner */}
-      <DemoNotice variant="card" onOpenSettings={() => onNavigate('settings')} />
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -391,7 +376,7 @@ export const ReportList: React.FC<ReportListProps> = ({
                   </div>
                   <div>
                     <span className="text-slate-500 uppercase text-[10px] block">Lead Assessor</span>
-                    <span className="text-sm font-bold text-slate-800">Alex Rivera (CISSP)</span>
+                    <span className="text-sm font-bold text-slate-800">DexXScan Assessment Team</span>
                   </div>
                 </div>
               </div>

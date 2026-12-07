@@ -12,9 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Server,
-  Zap,
 } from 'lucide-react';
-import { CURRENT_USER } from '../../data/mockData';
 import { AuthSession } from '../../types';
 
 export type PageId =
@@ -34,8 +32,10 @@ interface SidebarProps {
   isCollapsed: boolean;
   onToggleCollapse: () => void;
   isBackendConnected: boolean;
+  authenticationRequired: boolean;
   session?: AuthSession | null;
   activeWorkspaceId?: string;
+  testWorkspaceName: string;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -44,10 +44,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isCollapsed,
   onToggleCollapse,
   isBackendConnected,
+  authenticationRequired,
   session,
   activeWorkspaceId,
+  testWorkspaceName,
 }) => {
-  const currentUser = session?.user || CURRENT_USER;
+  const currentUser = session?.user || { id: 'test-mode', name: 'Test Mode', email: 'Authentication disabled', role: 'admin' };
   const currentWorkspace = session?.workspaces.find((item) => item.id === activeWorkspaceId);
   const navSections = [
     {
@@ -185,7 +187,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ? 'bg-emerald-950/20 border-emerald-900/40 text-emerald-300'
               : 'bg-card border-border hover:border-slate-600 text-text-secondary'
           }`}
-          title="Click to check the local assessment backend in Settings"
+          title="Click to check the assessment API in Settings"
         >
           <Server className={`w-3.5 h-3.5 shrink-0 ${isBackendConnected ? 'text-accent-primary' : 'text-amber-400'}`} />
           {!isCollapsed && (
@@ -195,7 +197,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className={`w-1.5 h-1.5 rounded-full ${isBackendConnected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
               </div>
               <p className="truncate text-[11px] font-medium text-text-main">
-                {isBackendConnected ? 'Backend Connected' : 'Sample Data Mode'}
+                {isBackendConnected ? 'API Connected' : 'API Offline'}
               </p>
             </div>
           )}
@@ -218,7 +220,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {currentWorkspace?.role || currentUser.role}
               </p>
               <div className="flex items-center justify-between mt-1 text-[10px] text-text-muted font-mono">
-                <span className="truncate">{currentWorkspace?.name || 'Sample Workspace'}</span>
+                <span className="truncate">{currentWorkspace?.name || (authenticationRequired ? 'Workspace' : testWorkspaceName)}</span>
                 <span>v0.1.0</span>
               </div>
             </div>

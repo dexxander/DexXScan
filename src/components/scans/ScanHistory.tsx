@@ -19,7 +19,6 @@ import { Scan, ScanStatus, ScanProfile } from '../../types';
 import { Button } from '../common/Button';
 import { StatusBadge } from '../common/Badge';
 import { Modal } from '../common/Modal';
-import { DemoNotice } from '../common/DemoNotice';
 import { useToast } from '../common/ToastContext';
 import { PageId } from '../layout/Sidebar';
 
@@ -72,7 +71,6 @@ export const ScanHistory: React.FC<ScanHistoryProps> = ({
 
   return (
     <div className="space-y-6">
-      <DemoNotice variant="card" onOpenSettings={() => onNavigate('settings')} />
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

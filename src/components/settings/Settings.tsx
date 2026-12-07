@@ -5,19 +5,12 @@ import {
   Server,
   Shield,
   Save,
-  RotateCcw,
   RefreshCw,
-  CheckCircle2,
-  AlertCircle,
-  ExternalLink,
   Terminal,
-  Activity,
-  Lock,
   Trash2,
 } from 'lucide-react';
 import { SystemSettings } from '../../types';
 import { Button } from '../common/Button';
-import { DemoNotice } from '../common/DemoNotice';
 import { useToast } from '../common/ToastContext';
 import { API_BASE_URL, checkBackendConnection, BackendHealthResponse, integrationService, IntegrationHealth, workspaceService } from '../../services/api';
 import { AuthSession, WorkspaceMember } from '../../types';
@@ -29,6 +22,7 @@ interface SettingsProps {
   onRefreshBackend: () => void;
   session: AuthSession | null;
   activeWorkspaceId: string;
+  authenticationRequired: boolean;
 }
 
 export const Settings: React.FC<SettingsProps> = ({
@@ -38,6 +32,7 @@ export const Settings: React.FC<SettingsProps> = ({
   onRefreshBackend,
   session,
   activeWorkspaceId,
+  authenticationRequired,
 }) => {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<'general' | 'scanning' | 'integrations' | 'security'>('integrations');
@@ -106,16 +101,16 @@ export const Settings: React.FC<SettingsProps> = ({
       } else {
         toast({
           type: 'warning',
-          title: 'Backend Offline (Demo Mode)',
+          title: 'Assessment API Offline',
           message: result.message,
         });
       }
-    } catch (err) {
+    } catch (error) {
       setIsCheckingBackend(false);
       toast({
         type: 'error',
         title: 'Connection Check Failed',
-        message: 'Could not contact backend at specified host.',
+        message: error instanceof Error ? error.message : 'Could not contact the configured API.',
       });
     }
   };
@@ -159,9 +154,6 @@ export const Settings: React.FC<SettingsProps> = ({
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
-      {/* Banner */}
-      <DemoNotice variant="card" />
-
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -227,10 +219,10 @@ export const Settings: React.FC<SettingsProps> = ({
                   </div>
                   <div>
                     <h3 className="text-sm font-semibold text-text-main">
-                      DexXScan Local Backend
+                      DexXScan Assessment API
                     </h3>
                     <p className="text-xs text-text-secondary">
-                      Single-workspace API with passive assessment modules
+                      Persistent API for targets, assessments, findings, reports, and settings
                     </p>
                   </div>
                 </div>
@@ -276,7 +268,7 @@ export const Settings: React.FC<SettingsProps> = ({
                     className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg text-text-main font-mono text-xs outline-none"
                   />
                   <p className="text-[11px] text-text-muted mt-1">
-                    Standard local development port is <code>http://127.0.0.1:8000</code>.
+                    Local development defaults to <code>http://127.0.0.1:8000</code>.
                   </p>
                 </div>
 
@@ -288,7 +280,7 @@ export const Settings: React.FC<SettingsProps> = ({
                     {backendHealthInfo ? (
                       backendHealthInfo.message
                     ) : (
-                    <>Backend unavailable. Sample data is shown; target verification and real assessment features are disabled.</>
+                    <>The assessment API is unavailable. Saved data and scan actions cannot be loaded.</>
                     )}
                   </div>
                 </div>
@@ -297,7 +289,7 @@ export const Settings: React.FC<SettingsProps> = ({
               {/* Local backend instructions */}
               <div className="p-3.5 rounded-xl border border-border bg-sidebar/70 text-xs space-y-2">
                 <span className="font-mono text-text-main font-bold flex items-center gap-1.5">
-                  <Terminal className="w-3.5 h-3.5 text-accent-primary" /> Start the local backend:
+                  <Terminal className="w-3.5 h-3.5 text-accent-primary" /> Start the API service:
                 </span>
                 <pre className="bg-black/80 text-emerald-400 p-2.5 rounded-lg font-mono text-[11px] overflow-x-auto">
                   npm run backend
@@ -335,7 +327,7 @@ export const Settings: React.FC<SettingsProps> = ({
               <li>HTTPS requests and TLS handshakes have an 8-second timeout.</li>
               <li>HTTP checks make one GET request and do not follow redirects.</li>
               <li>Targets that resolve to private, reserved, or IPv6 addresses are rejected.</li>
-              <li>The API binds to the local machine and requires a signed-in account for workspace data.</li>
+              <li>The API binds to loopback by default. Remote binding requires explicit configuration; no-auth test mode shares one workspace publicly.</li>
             </ul>
           </div>
         )}
@@ -347,7 +339,7 @@ export const Settings: React.FC<SettingsProps> = ({
               General Workspace Preferences
             </h3>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <div>
                 <label className="block font-semibold text-text-main mb-1.5">
                   Workspace Name
@@ -365,39 +357,6 @@ export const Settings: React.FC<SettingsProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block font-semibold text-text-main mb-1.5">
-                  Administrator Email
-                </label>
-                <input
-                  type="email"
-                  value={formData.general.adminEmail}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      general: { ...formData.general, adminEmail: e.target.value },
-                    })
-                  }
-                  className="w-full px-3 py-2 bg-sidebar border border-border rounded-lg text-text-main font-mono outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-4 pt-2">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={formData.general.soundAlerts}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      general: { ...formData.general, soundAlerts: e.target.checked },
-                    })
-                  }
-                  className="rounded border-border accent-accent-primary"
-                />
-                <span className="text-text-main">Enable sound alerts on critical findings</span>
-              </label>
             </div>
           </div>
         )}
@@ -405,10 +364,11 @@ export const Settings: React.FC<SettingsProps> = ({
         {/* TAB 4: Security boundaries */}
         {activeTab === 'security' && (
           <div className="space-y-4">
+            {authenticationRequired ? <>
             <div className="bg-card border border-border rounded-xl p-5 space-y-2 text-xs">
               <h3 className="text-sm font-semibold text-text-main pb-2 border-b border-border">Local accounts and workspace access</h3>
               <p className="text-text-secondary">Passwords are stored as scrypt hashes. Sessions expire after 8 hours and password changes revoke other sessions. Workspace roles are admin, member, and read-only viewer.</p>
-              <p className="text-text-secondary">Keep the service on a trusted machine and do not expose port 8000 to other devices.</p>
+              <p className="text-text-secondary">Authentication protects workspace data only when enabled. No-auth test mode is shared by every visitor.</p>
             </div>
             {session && currentWorkspace?.role === 'admin' ? <div className="bg-card border border-border rounded-xl p-5 space-y-4 text-xs">
               <div><h3 className="text-sm font-semibold text-text-main">Manage {currentWorkspace.name} accounts</h3><p className="text-text-secondary mt-1">Adding an email already in DexXScan grants this workspace access to its existing account. For a new account, set its initial password and share it directly with the user; DexXScan does not send email invitations.</p></div>
@@ -422,12 +382,16 @@ export const Settings: React.FC<SettingsProps> = ({
                 <select value={memberRole} onChange={(event) => setMemberRole(event.target.value as WorkspaceMember['role'])} className="px-3 py-2 bg-sidebar border border-border rounded-lg outline-none"><option value="member">Member</option><option value="viewer">Read-only viewer</option><option value="admin">Administrator</option></select>
                 <div className="md:col-span-2 flex justify-end"><Button type="submit" size="sm" isLoading={memberBusy}>Add account to workspace</Button></div>
               </form>
-            </div> : <div className="bg-card border border-border rounded-xl p-5 text-xs text-text-secondary">You need the workspace admin role to manage accounts. Current role: {currentWorkspace?.role || 'demo'}.</div>}
+            </div> : <div className="bg-card border border-border rounded-xl p-5 text-xs text-text-secondary">You need the workspace admin role to manage accounts. Current role: {currentWorkspace?.role || 'unknown'}.</div>}
             {session && <form onSubmit={handleChangePassword} className="bg-card border border-border rounded-xl p-5 space-y-3 text-xs">
               <div><h3 className="text-sm font-semibold text-text-main">Change your password</h3><p className="text-text-secondary mt-1">Use at least 12 characters. Other active sessions will be revoked.</p></div>
               <div className="grid md:grid-cols-2 gap-3"><input required type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} placeholder="Current password" className="px-3 py-2 bg-sidebar border border-border rounded-lg outline-none" /><input required minLength={12} type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} placeholder="New password (12+ characters)" className="px-3 py-2 bg-sidebar border border-border rounded-lg outline-none" /></div>
               <div className="flex justify-end"><Button type="submit" size="sm" isLoading={passwordBusy}>Update password</Button></div>
             </form>}
+            </> : <div className="bg-amber-950/20 border border-amber-900/50 rounded-xl p-5 space-y-2 text-xs text-text-secondary">
+              <h3 className="text-sm font-semibold text-amber-200">Authentication disabled for testing</h3>
+              <p>This test instance shares one workspace with every visitor. Do not use it for sensitive production data or expose it publicly.</p>
+            </div>}
           </div>
         )}
 

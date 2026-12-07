@@ -37,15 +37,16 @@ import {
   FindingStatus,
   AuthSession,
 } from './types';
-import { INITIAL_SETTINGS } from './data/mockData';
+import { DEFAULT_SETTINGS } from './data/defaultSettings';
 
 interface MainAppProps {
   session: AuthSession | null;
+  authenticationRequired: boolean;
   onLogout: () => void;
   onSessionChange: (session: AuthSession) => void;
 }
 
-const MainApp: React.FC<MainAppProps> = ({ session, onLogout, onSessionChange }) => {
+const MainApp: React.FC<MainAppProps> = ({ session, authenticationRequired, onLogout, onSessionChange }) => {
   const { toast } = useToast();
 
   // Navigation State
@@ -59,6 +60,7 @@ const MainApp: React.FC<MainAppProps> = ({ session, onLogout, onSessionChange })
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isBackendConnected, setIsBackendConnected] = useState(false);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState(() => sessionStorage.getItem('dexxscan_active_workspace') || session?.workspaces[0]?.id || '');
+  const [testWorkspaceName, setTestWorkspaceName] = useState(() => sessionStorage.getItem('dexxscan_test_workspace_name') || 'Test Workspace');
   const loadGeneration = useRef(0);
   const workspaceRef = useRef(activeWorkspaceId);
 
@@ -67,12 +69,15 @@ const MainApp: React.FC<MainAppProps> = ({ session, onLogout, onSessionChange })
   const [scans, setScans] = useState<Scan[]>([]);
   const [findings, setFindings] = useState<Finding[]>([]);
   const [reports, setReports] = useState<SecurityReport[]>([]);
-  const [settings, setSettings] = useState<SystemSettings>(INITIAL_SETTINGS);
+  const [settings, setSettings] = useState<SystemSettings>(DEFAULT_SETTINGS);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   // Initial Data Load
   const loadInitialData = useCallback(async () => {
     const generation = ++loadGeneration.current;
+    setLoadError('');
+    setIsLoading(true);
     try {
       const [tgtData, scnData, fndData, repData, settsData] = await Promise.all([
         targetService.getTargets(),
@@ -94,7 +99,11 @@ const MainApp: React.FC<MainAppProps> = ({ session, onLogout, onSessionChange })
       const backendStatus = await checkBackendConnection();
       if (generation === loadGeneration.current) setIsBackendConnected(backendStatus.connected);
     } catch (err) {
-      if (generation === loadGeneration.current) console.error('Error loading data:', err);
+      if (generation === loadGeneration.current) {
+        const message = err instanceof Error ? err.message : 'Could not load saved data from the assessment API.';
+        console.error('Error loading data:', err);
+        setLoadError(message);
+      }
     } finally {
       if (generation === loadGeneration.current) setIsLoading(false);
     }
@@ -137,7 +146,7 @@ const MainApp: React.FC<MainAppProps> = ({ session, onLogout, onSessionChange })
       toast({
         type: 'info',
         title: 'Assessment Backend Disconnected',
-        message: 'Currently operating in frontend demonstration mode with simulated data.',
+        message: 'The API is required to load saved data and run assessments.',
       });
     }
   };
@@ -223,6 +232,11 @@ const MainApp: React.FC<MainAppProps> = ({ session, onLogout, onSessionChange })
   const handleSaveSettings = async (newSettings: SystemSettings) => {
     const updated = await settingsService.updateSettings(newSettings);
     setSettings(updated);
+    if (!session) {
+      const workspaceName = updated.general.workspaceName.trim() || 'Test Workspace';
+      setTestWorkspaceName(workspaceName);
+      sessionStorage.setItem('dexxscan_test_workspace_name', workspaceName);
+    }
     const activeWorkspace = session?.workspaces.find((workspace) => workspace.id === activeWorkspaceId);
     if (session && activeWorkspace?.role === 'admin' && newSettings.general.workspaceName.trim() && newSettings.general.workspaceName.trim() !== activeWorkspace.name) {
       const renamed = await workspaceService.rename(activeWorkspaceId, newSettings.general.workspaceName.trim());
@@ -251,8 +265,10 @@ const MainApp: React.FC<MainAppProps> = ({ session, onLogout, onSessionChange })
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
         isBackendConnected={isBackendConnected}
+        authenticationRequired={authenticationRequired}
         session={session}
         activeWorkspaceId={activeWorkspaceId}
+        testWorkspaceName={testWorkspaceName}
       />
 
       {/* Main Content Area */}
@@ -264,6 +280,10 @@ const MainApp: React.FC<MainAppProps> = ({ session, onLogout, onSessionChange })
           onOpenSearch={() => setIsSearchOpen(true)}
           isBackendConnected={isBackendConnected}
           session={session}
+          findings={findings}
+          scans={scans}
+          targets={targets}
+          testWorkspaceName={testWorkspaceName}
           activeWorkspaceId={activeWorkspaceId}
           onSelectWorkspace={handleSelectWorkspace}
           onWorkspaceCreated={(workspace) => {
@@ -281,6 +301,12 @@ const MainApp: React.FC<MainAppProps> = ({ session, onLogout, onSessionChange })
             <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
               <div className="w-8 h-8 border-2 border-accent-primary border-t-transparent rounded-full animate-spin" />
               <p className="text-xs font-mono text-text-muted">Loading DexXScan Security Platform...</p>
+            </div>
+          ) : loadError ? (
+            <div className="mx-auto mt-16 max-w-xl rounded-xl border border-red-900/60 bg-red-950/20 p-6 text-center">
+              <h2 className="text-sm font-semibold text-red-200">Could not load saved data</h2>
+              <p className="mt-2 break-words text-xs text-text-secondary">{loadError}</p>
+              <button className="mt-4 rounded-lg border border-border bg-card px-3 py-2 text-xs text-text-main" onClick={() => void loadInitialData()}>Retry</button>
             </div>
           ) : (
             <>
@@ -347,7 +373,6 @@ const MainApp: React.FC<MainAppProps> = ({ session, onLogout, onSessionChange })
                   findings={findings}
                   onGenerateReport={handleGenerateReport}
                   onDeleteReport={handleDeleteReport}
-                  onNavigate={handleNavigate}
                 />
               )}
 
@@ -368,6 +393,7 @@ const MainApp: React.FC<MainAppProps> = ({ session, onLogout, onSessionChange })
                   onRefreshBackend={handleRefreshBackend}
                   session={session}
                   activeWorkspaceId={activeWorkspaceId}
+                  authenticationRequired={authenticationRequired}
                 />
               )}
             </>
@@ -389,28 +415,37 @@ const MainApp: React.FC<MainAppProps> = ({ session, onLogout, onSessionChange })
 };
 
 const AuthGate: React.FC = () => {
-  const [mode, setMode] = useState<'checking' | 'setup' | 'login' | 'demo' | 'app'>('checking');
+  const [mode, setMode] = useState<'checking' | 'offline' | 'setup' | 'login' | 'app'>('checking');
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [authenticationRequired, setAuthenticationRequired] = useState(true);
+  const [backendMessage, setBackendMessage] = useState('');
 
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const backend = await checkBackendConnection();
-      if (cancelled) return;
-      if (!backend.connected) { setMode('demo'); return; }
-      const restored = await authService.restoreSession();
-      if (cancelled) return;
-      if (restored) { setSession(restored); setMode('app'); return; }
-      try { setMode(await authService.bootstrapStatus() ? 'setup' : 'login'); }
-      catch { setMode('login'); }
-    })();
-    return () => { cancelled = true; };
+  const connect = useCallback(async () => {
+    setMode('checking');
+    const backend = await checkBackendConnection();
+    setBackendMessage(backend.message);
+    if (!backend.connected) { setMode('offline'); return; }
+    setAuthenticationRequired(backend.authenticationRequired !== false);
+    if (backend.authenticationRequired === false) {
+      authService.clearSession();
+      if (backend.defaultWorkspaceId) sessionStorage.setItem('dexxscan_active_workspace', backend.defaultWorkspaceId);
+      if (backend.defaultWorkspaceName) sessionStorage.setItem('dexxscan_test_workspace_name', backend.defaultWorkspaceName);
+      setSession(null);
+      setMode('app');
+      return;
+    }
+    const restored = await authService.restoreSession();
+    if (restored) { setSession(restored); setMode('app'); return; }
+    try { setMode(await authService.bootstrapStatus() ? 'setup' : 'login'); }
+    catch (error) { setBackendMessage(error instanceof Error ? error.message : 'Could not read backend setup status.'); setMode('offline'); }
   }, []);
 
-  if (mode === 'checking') return <div className="min-h-screen bg-background flex items-center justify-center text-xs text-text-muted">Connecting to local backend…</div>;
+  useEffect(() => { void connect(); }, [connect]);
+
+  if (mode === 'checking') return <div className="min-h-screen bg-background flex items-center justify-center text-xs text-text-muted">Connecting to assessment API…</div>;
+  if (mode === 'offline') return <div className="min-h-screen bg-background flex items-center justify-center p-6 text-text-main"><div className="max-w-lg rounded-xl border border-border bg-card p-6"><h1 className="text-lg font-semibold">Assessment API unavailable</h1><p className="mt-2 text-sm text-text-secondary">DexXScan needs its API to load saved targets, assessments, findings, reports, and settings. Sample records are disabled.</p><p className="mt-3 break-all font-mono text-xs text-text-muted">{backendMessage}</p><button className="mt-5 rounded-lg bg-accent-primary px-4 py-2 text-sm font-semibold text-white" onClick={() => void connect()}>Try again</button></div></div>;
   if (mode === 'setup' || mode === 'login') return <Login needsBootstrap={mode === 'setup'} onLogin={async (email, password) => { const result = await authService.login(email, password); setSession(result); setMode('app'); return result; }} onBootstrap={async (input) => { const result = await authService.bootstrap(input); setSession(result); setMode('app'); return result; }} />;
-  if (mode === 'demo') return <MainApp session={null} onLogout={() => undefined} onSessionChange={() => undefined} />;
-  return <MainApp session={session} onLogout={() => { void authService.logout(); setSession(null); setMode('login'); }} onSessionChange={setSession} />;
+  return <MainApp session={session} authenticationRequired={authenticationRequired} onLogout={() => { void authService.logout(); setSession(null); setMode('login'); }} onSessionChange={setSession} />;
 };
 
 export default function App() {
