@@ -25,7 +25,7 @@ import { PageId } from '../layout/Sidebar';
 
 interface TargetListProps {
   targets: Target[];
-  onAddTarget: (data: { domain: string; description: string; isAuthorized: boolean; verificationMethod: 'dns_txt' | 'http_file' }) => Promise<void>;
+  onAddTarget: (data: { domain: string; description: string; isAuthorized: boolean; verificationMethod: 'dns_txt' | 'http_file' }) => Promise<Target>;
   onDeleteTarget: (id: string) => Promise<void>;
   onVerifyTarget: (id: string) => Promise<void>;
   onNavigate: (page: PageId, id?: string) => void;
@@ -84,7 +84,7 @@ export const TargetList: React.FC<TargetListProps> = ({
 
     setIsSubmitting(true);
     try {
-      await onAddTarget({
+      const createdTarget = await onAddTarget({
         domain: newUrl,
         description: newDesc,
         isAuthorized,
@@ -93,7 +93,9 @@ export const TargetList: React.FC<TargetListProps> = ({
       toast({
         type: 'success',
         title: 'Target Registered',
-        message: `${newUrl} registered. Complete ownership verification before initiating scans.`,
+        message: createdTarget.verificationStatus === 'verified'
+          ? `${newUrl} registered and ready to assess.`
+          : `${newUrl} registered. Complete ownership verification before initiating scans.`,
       });
       setIsAddModalOpen(false);
       setNewUrl('');
@@ -139,7 +141,7 @@ export const TargetList: React.FC<TargetListProps> = ({
             Registered Targets
           </h2>
           <p className="text-sm text-text-secondary mt-0.5">
-            Manage authorized domains and DNS ownership verification tokens for assessment scope.
+            Manage authorized domains. Domains configured in the API allowlist are ready without a DNS challenge.
           </p>
         </div>
 

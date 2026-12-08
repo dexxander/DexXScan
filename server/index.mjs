@@ -22,6 +22,7 @@ const loopbackHost = ['127.0.0.1', '::1', 'localhost'].includes(host);
 if (!loopbackHost && !(allowRemote && ['0.0.0.0', '::'].includes(host))) throw new Error('Remote binding requires DEXXSCAN_ALLOW_REMOTE=true and a wildcard host.');
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('DEXXSCAN_PORT must be an integer between 1 and 65535.');
 const configuredOrigins = new Set((process.env.DEXXSCAN_ALLOWED_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean));
+const unverifiedTargetAllowlist = new Set((process.env.DEXXSCAN_UNVERIFIED_TARGETS || '').split(',').map((domain) => domain.trim()).filter(Boolean).map(cleanDomain));
 const testWorkspaceId = 'ws-default';
 const testUserId = 'usr-unauthenticated-test-mode';
 const version = '1.0.0';
@@ -152,6 +153,13 @@ async function initializeDatabase() {
   loadStore();
   for (const collection of ['targets', 'scans', 'findings', 'reports'])
     store[collection] = store[collection].map((row) => ({ ...row, workspaceId: row.workspaceId || 'ws-default' }));
+  let allowlistedTargetsUpdated = false;
+  for (const target of store.targets) {
+    if (target.isAuthorized && unverifiedTargetAllowlist.has(target.domain) && target.verificationStatus !== 'verified') {
+      target.verificationStatus = 'verified';
+      allowlistedTargetsUpdated = true;
+    }
+  }
   const hasLegacyWorkspaceData = ['targets', 'scans', 'findings', 'reports'].some((key) => store[key].length) || Object.keys(store.settings).length > 0;
   if (hasLegacyWorkspaceData && !store.workspaces.some((item) => item.id === 'ws-default')) {
     store.workspaces.push({ id: 'ws-default', name: 'Default Workspace', createdAt: new Date().toISOString(), ownerId: null });
@@ -173,6 +181,7 @@ async function initializeDatabase() {
     }
     if (changed) await persist();
   }
+  if (allowlistedTargetsUpdated) await persist();
 }
 
 function send(res, status, body) {
@@ -880,7 +889,7 @@ async function handle(req, res) {
       if (inWorkspace('targets', activeWorkspace.id).some((t) => t.domain === domain)) return fail(res, 409, 'Target already registered.');
       const token = `dexxscan-verify=${crypto.randomBytes(24).toString('hex')}`;
       const verificationMethod = data.verificationMethod === 'http_file' ? 'http_file' : 'dns_txt';
-      const target = { id: `tgt-${crypto.randomUUID()}`, workspaceId: activeWorkspace.id, domain, url: `https://${domain}`, description: data.description || 'Authorized assessment target', verificationStatus: 'pending', verificationMethod, verificationToken: token, verificationRecordName: `_dexxscan-challenge.${domain}`, lastScanDate: null, totalScans: 0, riskLevel: 'unassessed', createdAt: new Date().toISOString().slice(0, 10), tags: ['Custom-Target'], isAuthorized: true };
+      const target = { id: `tgt-${crypto.randomUUID()}`, workspaceId: activeWorkspace.id, domain, url: `https://${domain}`, description: data.description || 'Authorized assessment target', verificationStatus: unverifiedTargetAllowlist.has(domain) ? 'verified' : 'pending', verificationMethod, verificationToken: token, verificationRecordName: `_dexxscan-challenge.${domain}`, lastScanDate: null, totalScans: 0, riskLevel: 'unassessed', createdAt: new Date().toISOString().slice(0, 10), tags: ['Custom-Target'], isAuthorized: true };
       store.targets.unshift(target); await persist(); return send(res, 201, target);
     }
     if (entity === 'targets' && id && req.method === 'PATCH') {

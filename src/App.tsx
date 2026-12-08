@@ -173,6 +173,7 @@ const MainApp: React.FC<MainAppProps> = ({ session, authenticationRequired, onLo
   }) => {
     const newTarget = await targetService.createTarget(data);
     setTargets((prev) => [newTarget, ...prev]);
+    return newTarget;
   };
 
   const handleDeleteTarget = async (id: string) => {
