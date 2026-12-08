@@ -65,7 +65,7 @@ Vercel hosts the static dashboard; deploy the API separately on a persistent Nod
 
 ### Deploy the API to Render
 
-The included `render.yaml` deploys the Docker API as a Render web service, binds it to Render's `PORT`, attaches a 1 GB persistent disk at `/data`, and allows browser requests from `https://dexxscan.vercel.app`. To deploy, connect this repository to Render and create a Blueprint from the repository root. Review the paid service and persistent disk charges shown by Render before creating it. Render's default filesystem is temporary, so keep the disk attached for SQLite data to survive restarts and deploys.
+The included `render.yaml` deploys the Docker API as a free Render web service, binds it to Render's `PORT`, and allows browser requests from `https://dexxscan.vercel.app`. To deploy, connect this repository to Render and create a Blueprint from the repository root. The free service has an ephemeral filesystem: SQLite data can be lost when the service spins down, restarts, or redeploys. Free instances also spin down after 15 minutes without traffic, so the first request afterward can take about a minute. Use this setup for temporary testing only. A persistent SQLite database on Render requires a paid service with a persistent disk.
 
 After the service is live, copy its public HTTPS URL from Render. In the Vercel project, add `VITE_API_BASE_URL` with that URL for the Production environment, then redeploy the frontend. Check `<API URL>/api/v1/health` returns a healthy response, and reload `https://dexxscan.vercel.app/`.
 
