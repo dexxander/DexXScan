@@ -874,7 +874,7 @@ async function handle(req, res) {
     }
     if (req.method !== 'GET') requireWrite(activeWorkspace);
     if (entity === 'targets' && req.method === 'GET') return send(res, 200, inWorkspace('targets', activeWorkspace.id));
-    if (entity === 'targets' && req.method === 'POST') {
+    if (entity === 'targets' && !id && req.method === 'POST') {
       const data = await bodyJson(req); if (!data.isAuthorized) return fail(res, 400, 'Explicit authorization is required.');
       const domain = cleanDomain(data.domain);
       if (inWorkspace('targets', activeWorkspace.id).some((t) => t.domain === domain)) return fail(res, 409, 'Target already registered.');
