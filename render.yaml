@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: dexxscan-api
+    runtime: docker
+    plan: 0.5c-512mb
+    healthCheckPath: /api/v1/health
+    disk:
+      name: dexxscan-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: DEXXSCAN_HOST
+        value: 0.0.0.0
+      - key: DEXXSCAN_ALLOW_REMOTE
+        value: "true"
+      - key: DEXXSCAN_DB_FILE
+        value: /data/dexxscan.sqlite
+      - key: DEXXSCAN_AUTH_DISABLED
+        value: "true"
+      - key: DEXXSCAN_ALLOWED_ORIGINS
+        value: https://dexxscan.vercel.app

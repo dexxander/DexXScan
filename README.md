@@ -63,4 +63,12 @@ Import this repository into Vercel with the project root set to the repository r
 
 Vercel hosts the static dashboard; deploy the API separately on a persistent Node/Docker host because it runs assessments and stores state in SQLite. Configure `VITE_API_BASE_URL` in Vercel as the public HTTPS URL of that API, then redeploy the frontend. Set `DEXXSCAN_ALLOWED_ORIGINS` on the API to the exact Vercel origin, such as `https://your-project.vercel.app`.
 
+### Deploy the API to Render
+
+The included `render.yaml` deploys the Docker API as a Render web service, binds it to Render's `PORT`, attaches a 1 GB persistent disk at `/data`, and allows browser requests from `https://dexxscan.vercel.app`. To deploy, connect this repository to Render and create a Blueprint from the repository root. Review the paid service and persistent disk charges shown by Render before creating it. Render's default filesystem is temporary, so keep the disk attached for SQLite data to survive restarts and deploys.
+
+After the service is live, copy its public HTTPS URL from Render. In the Vercel project, add `VITE_API_BASE_URL` with that URL for the Production environment, then redeploy the frontend. Check `<API URL>/api/v1/health` returns a healthy response, and reload `https://dexxscan.vercel.app/`.
+
+This Blueprint deliberately enables unauthenticated test mode. Anyone who can access the API shares the same workspace, so use it only for trusted testing until authentication is enabled. For production use, set `DEXXSCAN_AUTH_DISABLED=false` and complete the local administrator setup before sharing the service.
+
 For a Docker host, set `DEXXSCAN_ALLOWED_ORIGINS` to the frontend origin and start the API with `docker compose up --build -d`. The Compose service stores its SQLite database in a persistent Docker volume. The sample Compose configuration disables authentication for testing; everyone who can access the deployment shares the same workspace. Keep that mode on a private/trusted test deployment. Set `DEXXSCAN_AUTH_DISABLED=false` to require the existing local-account setup and login flow. Authentication is not integrated with Supabase.

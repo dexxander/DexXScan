@@ -15,7 +15,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const databaseFile = path.resolve(process.env.DEXXSCAN_DB_FILE || path.join(root, 'data.sqlite'));
 const legacyDataFile = path.resolve(process.env.DEXXSCAN_DATA_FILE || path.join(root, 'data.json'));
 const host = process.env.DEXXSCAN_HOST || '127.0.0.1';
-const port = Number(process.env.DEXXSCAN_PORT || 8000);
+const port = Number(process.env.PORT || process.env.DEXXSCAN_PORT || 8000);
 const authDisabled = process.env.DEXXSCAN_AUTH_DISABLED === 'true';
 const allowRemote = process.env.DEXXSCAN_ALLOW_REMOTE === 'true';
 const loopbackHost = ['127.0.0.1', '::1', 'localhost'].includes(host);
