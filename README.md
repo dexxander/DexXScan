@@ -1,4 +1,4 @@
-# DexXScan
+# DexXScan (In Development)
 
 DexXScan is a self-hosted website security assessment tool with local accounts and multiple isolated workspaces. It consists of a React dashboard and a local Node.js API backed by SQLite. The API binds to loopback by default; Nmap and OWASP ZAP are optional local integrations.
 
